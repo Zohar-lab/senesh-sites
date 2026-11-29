@@ -63,7 +63,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'creators', 'creatorNote', 'grade', 'category',
           'description', 'gameUrl', 'imageUrl', 'status', 'tags', 'isFeatured',
-          'sheetRowNumber', 'createdAt', 'updatedAt'
+          'sheetRowNumber', 'ownerUid', 'sourcePromptId', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.creators is list && data.creators.size() >= 1 && data.creators.size() <= 10
@@ -96,6 +96,8 @@ service cloud.firestore {
         ))
         && (!('isFeatured' in data) || data.isFeatured is bool)
         && (!('sheetRowNumber' in data) || (data.sheetRowNumber is number && data.sheetRowNumber >= 2))
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128))
+        && (!('sourcePromptId' in data) || isValidId(data.sourcePromptId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -211,10 +213,17 @@ service cloud.firestore {
 
     // Student Google Sites catalog
     match /games/{gameId} {
-      allow get: if isValidId(gameId) && (existing().status == 'מאושר' || isAuthorizedEditor());
-      allow list: if resource.data.status == 'מאושר' || isSuperAdmin() || isAuthorizedEditor();
+      allow get: if isValidId(gameId) && (
+        existing().status == 'מאושר'
+        || (isVerifiedUser() && 'ownerUid' in existing() && existing().ownerUid == request.auth.uid)
+        || isAuthorizedEditor()
+      );
+      allow list: if resource.data.status == 'מאושר'
+        || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid)
+        || isSuperAdmin()
+        || isAuthorizedEditor();
 
-      // Either authorized editor creates any valid site, or student submits in 'ממתין' status (cannot self-feature)
+      // Either authorized editor creates any valid site, or student submits in 'ממתין' status (cannot self-feature or spoof ownerUid)
       allow create: if isValidId(gameId)
         && isValidGame(incoming())
         && incoming().createdAt == request.time
@@ -224,15 +233,18 @@ service cloud.firestore {
           || (
             incoming().status == 'ממתין'
             && (!('isFeatured' in incoming()) || incoming().isFeatured == false)
+            && (!('ownerUid' in incoming()) || (isVerifiedUser() && incoming().ownerUid == request.auth.uid))
           )
         );
 
-      // Only Super Admin or Authorized Editors may moderate/edit/feature sites
+      // Only Super Admin or Authorized Editors may moderate/edit/feature sites (ownerUid/sourcePromptId immutable)
       allow update: if isValidId(gameId)
         && isValidGame(incoming())
         && isAuthorizedEditor()
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && ((!('ownerUid' in incoming()) && !('ownerUid' in existing())) || ('ownerUid' in incoming() && 'ownerUid' in existing() && incoming().ownerUid == existing().ownerUid))
+        && ((!('sourcePromptId' in incoming()) && !('sourcePromptId' in existing())) || ('sourcePromptId' in incoming() && 'sourcePromptId' in existing() && incoming().sourcePromptId == existing().sourcePromptId))
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'creators', 'creatorNote', 'grade', 'category',
           'description', 'gameUrl', 'imageUrl', 'status', 'tags', 'isFeatured',

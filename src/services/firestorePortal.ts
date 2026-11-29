@@ -14,6 +14,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { detectCreationTypeFromText } from '../data/magicGeneratorConfig';
 import { DEMO_SITES } from '../data/mockSites';
 import {
   AuthorizedEditor,
@@ -87,6 +88,20 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+function isPermissionDeniedError(error: unknown): boolean {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const combined = `${code} ${raw}`.toLowerCase();
+  return (
+    combined.includes('permission-denied') ||
+    combined.includes('permission_denied') ||
+    combined.includes('missing or insufficient permissions')
+  );
 }
 
 function requireDb(): Firestore {
@@ -255,6 +270,8 @@ function docToSiteItem(id: string, data: Record<string, unknown>): StudentSiteIt
     imageUrl: resolveDisplayImage(id, title, rawImageUrl),
     status: typeof data.status === 'string' ? data.status : 'ממתין',
     createdAt: createdIso,
+    ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
+    sourcePromptId: typeof data.sourcePromptId === 'string' ? data.sourcePromptId : undefined,
     isDemo: id.startsWith('demo-'),
     _sortMs: Date.parse(createdIso) || 0,
   };
@@ -275,6 +292,39 @@ export function subscribeApprovedSites(
 
   return onSnapshot(
     sitesQuery,
+    (snapshot) => {
+      const parsed = snapshot.docs
+        .map((d) => docToSiteItem(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b._sortMs - a._sortMs)
+        .map(({ _sortMs: _ignored, ...item }) => item);
+      onData(parsed);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'games');
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
+/**
+ * האזנה בזמן אמת לאתרים שהוגשו או שנוצרו עבור התלמיד המחובר (כולל ממתינים, מאושרים ונדחים)
+ */
+export function subscribeUserOwnedSites(
+  ownerUid: string,
+  onData: (sites: StudentSiteItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!db || !ownerUid) {
+    onData([]);
+    return () => {};
+  }
+
+  const ownedQuery = query(collection(db, 'games'), where('ownerUid', '==', ownerUid));
+  return onSnapshot(
+    ownedQuery,
     (snapshot) => {
       const parsed = snapshot.docs
         .map((d) => docToSiteItem(d.id, d.data() as Record<string, unknown>))
@@ -365,15 +415,39 @@ export async function submitStudentSite(
     { forcedStatus: 'ממתין', forceUnfeatured: true, requireGoogleSites: true }
   );
   const path = `games/${docId}`;
+  const currentUser = auth?.currentUser;
+  const ownerUid =
+    (input.ownerUid || (currentUser?.emailVerified ? currentUser.uid : '') || '')
+      .trim()
+      .slice(0, 128);
+  const sourcePromptId = (input.sourcePromptId || '').trim().slice(0, 128);
+
+  const basePayload: Record<string, unknown> = {
+    ...sanitized,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const extendedPayload: Record<string, unknown> = { ...basePayload };
+  if (ownerUid) {
+    extendedPayload.ownerUid = ownerUid;
+  }
+  if (sourcePromptId && VALID_ID_REGEX.test(sourcePromptId)) {
+    extendedPayload.sourcePromptId = sourcePromptId;
+  }
 
   try {
-    await setDoc(doc(requireDb(), 'games', docId), {
-      ...sanitized,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(requireDb(), 'games', docId), extendedPayload);
     return docId;
   } catch (error) {
+    if ((ownerUid || sourcePromptId) && isPermissionDeniedError(error)) {
+      try {
+        await setDoc(doc(requireDb(), 'games', docId), basePayload);
+        return docId;
+      } catch (fallbackError) {
+        handleFirestoreError(fallbackError, OperationType.CREATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -523,15 +597,35 @@ export async function createSiteInFirestore(
       : generateSafeDocId('site');
   const sanitized = sanitizeSiteInput(input);
   const path = `games/${docId}`;
+  const ownerUid = (input.ownerUid || '').trim().slice(0, 128);
+  const sourcePromptId = (input.sourcePromptId || '').trim().slice(0, 128);
+
+  const basePayload: Record<string, unknown> = {
+    ...sanitized,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const extendedPayload: Record<string, unknown> = { ...basePayload };
+  if (ownerUid) {
+    extendedPayload.ownerUid = ownerUid;
+  }
+  if (sourcePromptId && VALID_ID_REGEX.test(sourcePromptId)) {
+    extendedPayload.sourcePromptId = sourcePromptId;
+  }
 
   try {
-    await setDoc(doc(requireDb(), 'games', docId), {
-      ...sanitized,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(requireDb(), 'games', docId), extendedPayload);
     return docId;
   } catch (error) {
+    if ((ownerUid || sourcePromptId) && isPermissionDeniedError(error)) {
+      try {
+        await setDoc(doc(requireDb(), 'games', docId), basePayload);
+        return docId;
+      } catch (fallbackError) {
+        handleFirestoreError(fallbackError, OperationType.CREATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -856,11 +950,34 @@ function docToGamePromptItem(
   const createdAt = timestampToIso(data.createdAt);
   const updatedAt = timestampToIso(data.updatedAt || data.createdAt);
   const status: PromptProductionStatus = data.productionStatus === 'הופק' ? 'הופק' : 'ממתין';
-  const wizardState =
+  const promptText = typeof data.promptText === 'string' ? data.promptText : '';
+  const inferred = detectCreationTypeFromText(promptText);
+  const rawWizard =
     data.wizardState && typeof data.wizardState === 'object'
       ? sanitizeWizardStateForFirestore(data.wizardState as Partial<GamePromptWizardState>)
       : undefined;
-  const creationType = normalizeCreationType(data.creationType ?? wizardState?.creationType);
+  const hasExplicitType =
+    typeof data.creationType === 'string' &&
+    VALID_CREATION_TYPES.includes(data.creationType as MagicCreationType);
+  const hasWizardType = Boolean(
+    data.wizardState &&
+      typeof data.wizardState === 'object' &&
+      typeof (data.wizardState as Record<string, unknown>).creationType === 'string'
+  );
+  const creationType = hasExplicitType
+    ? normalizeCreationType(data.creationType)
+    : hasWizardType
+      ? normalizeCreationType(rawWizard?.creationType)
+      : inferred.creationType;
+  const wizardState = rawWizard
+    ? {
+        ...rawWizard,
+        creationType,
+        ...(creationType === 'presentation' && !rawWizard.presentationFocus && inferred.presentationFocus
+          ? { presentationFocus: inferred.presentationFocus }
+          : {}),
+      }
+    : undefined;
 
   return {
     id,
@@ -872,7 +989,7 @@ function docToGamePromptItem(
     creatorFirstName:
       typeof data.creatorFirstName === 'string' ? data.creatorFirstName : 'תלמיד',
     className: typeof data.className === 'string' ? data.className : 'כללי',
-    promptText: typeof data.promptText === 'string' ? data.promptText : '',
+    promptText,
     productionStatus: status,
     createdSiteUrl: typeof data.createdSiteUrl === 'string' ? data.createdSiteUrl : '',
     isManualEdited: Boolean(data.isManualEdited),
@@ -954,6 +1071,18 @@ export async function fetchAllPromptsForAdmin(): Promise<SavedGamePromptItem[]> 
   }
 }
 
+function stripCreationMetaForLegacyRules(
+  wizardState?: GamePromptWizardState
+): Record<string, unknown> | undefined {
+  if (!wizardState) return undefined;
+  const {
+    creationType: _ignoredType,
+    presentationFocus: _ignoredFocus,
+    ...legacyFields
+  } = wizardState;
+  return legacyFields;
+}
+
 export async function createGamePromptInFirestore(
   ownerUid: string,
   ownerEmail: string,
@@ -993,6 +1122,33 @@ export async function createGamePromptInFirestore(
     await setDoc(doc(requireDb(), 'game_prompts', docId), docData);
     return docId;
   } catch (error) {
+    // תמיכה אחורה בחוקי Firestore ישנים שעדיין לא עודכנו עם creationType / presentationFocus
+    if (isPermissionDeniedError(error)) {
+      const legacyDocData: Record<string, unknown> = {
+        ownerUid: cleanUid,
+        ownerEmail: cleanEmail,
+        creatorFirstName: sanitized.creatorFirstName,
+        className: sanitized.className,
+        promptName: sanitized.promptName,
+        gameName: sanitized.gameName,
+        promptText: sanitized.promptText,
+        productionStatus: sanitized.productionStatus,
+        createdSiteUrl: sanitized.createdSiteUrl,
+        isManualEdited: sanitized.isManualEdited,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      const legacyWizard = stripCreationMetaForLegacyRules(sanitized.wizardState);
+      if (legacyWizard) {
+        legacyDocData.wizardState = legacyWizard;
+      }
+      try {
+        await setDoc(doc(requireDb(), 'game_prompts', docId), legacyDocData);
+        return docId;
+      } catch (fallbackError) {
+        handleFirestoreError(fallbackError, OperationType.CREATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -1028,6 +1184,29 @@ export async function updateGamePromptInFirestore(
   try {
     await updateDoc(doc(requireDb(), 'game_prompts', promptId), updateData);
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      const legacyUpdateData: Record<string, unknown> = {
+        creatorFirstName: sanitized.creatorFirstName,
+        className: sanitized.className,
+        promptName: sanitized.promptName,
+        gameName: sanitized.gameName,
+        promptText: sanitized.promptText,
+        productionStatus: sanitized.productionStatus,
+        createdSiteUrl: sanitized.createdSiteUrl,
+        isManualEdited: sanitized.isManualEdited,
+        updatedAt: serverTimestamp(),
+      };
+      const legacyWizard = stripCreationMetaForLegacyRules(sanitized.wizardState);
+      if (legacyWizard) {
+        legacyUpdateData.wizardState = legacyWizard;
+      }
+      try {
+        await updateDoc(doc(requireDb(), 'game_prompts', promptId), legacyUpdateData);
+        return;
+      } catch (fallbackError) {
+        handleFirestoreError(fallbackError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

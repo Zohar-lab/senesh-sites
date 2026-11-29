@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Cloud,
   Compass,
   Copy,
@@ -17,6 +18,7 @@ import {
   FileText,
   FolderOpen,
   Gamepad2,
+  Globe,
   HardDrive,
   KeyRound,
   Layers,
@@ -59,6 +61,7 @@ import {
   MagicCreationType,
   PromptProductionStatus,
   SavedGamePromptItem,
+  StudentSiteItem,
 } from '../types/portal';
 import { GuideSectionId } from '../data/portalGuide';
 import {
@@ -73,6 +76,11 @@ import {
   normalizeHttpUrl,
   sanitizeStudentDisplayName,
 } from '../utils/portalUtils';
+import {
+  buildStudentProducedSites,
+  getStudentSiteStatusMeta,
+  resolvePromptSiteMatch,
+} from '../utils/studentLibraryUtils';
 import { GuideInfoButton } from './GuideInfoButton';
 
 interface GamePromptGeneratorPageProps {
@@ -84,6 +92,11 @@ interface GamePromptGeneratorPageProps {
   onOpenCatalog: () => void;
   onOpenSubmit: () => void;
   onOpenGuide?: (sectionId: GuideSectionId) => void;
+  approvedSites?: StudentSiteItem[];
+  userOwnedSites?: StudentSiteItem[];
+  onOpenSiteInPortal?: (site: StudentSiteItem) => void;
+  initialPromptToLoad?: SavedGamePromptItem | null;
+  onConsumedInitialPrompt?: () => void;
 }
 
 const LOCAL_PROMPTS_KEY = 'senesh_game_prompts_v1';
@@ -238,7 +251,7 @@ function formatAuthError(err: unknown): string {
   return msg || 'אירעה שגיאה בהתחברות לחשבון Google.';
 }
 
-function formatFirestoreWriteError(err: unknown): string {
+function formatFirestoreWriteError(err: unknown, emailVerified?: boolean): string {
   const raw = err instanceof Error ? err.message : String(err || '');
   let detail = raw;
   try {
@@ -250,7 +263,10 @@ function formatFirestoreWriteError(err: unknown): string {
 
   const lower = detail.toLowerCase();
   if (lower.includes('permission') || lower.includes('insufficient')) {
-    return 'אין הרשאת שמירה או קריאה במסד הנתונים. ודאו שאתם מחוברים עם חשבון Google מאומת.';
+    if (emailVerified === false) {
+      return 'כתובת המייל בחשבון זה אינה מסומנת כמאומתת (emailVerified), ולכן שמירה בענן חסומה.';
+    }
+    return 'שמירה או קריאה בענן נחסמו על־ידי הרשאות מסד הנתונים. נסו להתחבר מחדש לחשבון Google או פנו למורה.';
   }
   if (lower.includes('quota exceeded')) {
     return 'מכסת הקריאות היומית של מסד הנתונים הסתיימה להיום.';
@@ -267,6 +283,11 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
   onOpenCatalog,
   onOpenSubmit,
   onOpenGuide,
+  approvedSites = [],
+  userOwnedSites = [],
+  onOpenSiteInPortal,
+  initialPromptToLoad = null,
+  onConsumedInitialPrompt,
 }) => {
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const confettiCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -357,7 +378,13 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
   const [copiedJustNow, setCopiedJustNow] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const userEmail = (user?.email || '').trim().toLowerCase();
+  const userEmail = (
+    user?.email ||
+    user?.providerData?.find((p) => p.email)?.email ||
+    ''
+  )
+    .trim()
+    .toLowerCase();
   const isCloudUser = Boolean(isFirebaseConfigured && user?.uid && userEmail);
 
   // סגירה אוטומטית של חלון ההתחברות ברגע שהמשתמש חובר בהצלחה
@@ -423,7 +450,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       (err) => {
         if (cancelled) return;
         setIsCloudLoading(false);
-        setCloudError(formatFirestoreWriteError(err));
+        setCloudError(formatFirestoreWriteError(err, user?.emailVerified));
       }
     );
 
@@ -632,8 +659,15 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     return isCloudUser ? cloudPrompts : localPrompts;
   }, [isCloudUser, cloudPrompts, localPrompts]);
 
+  const producedSites = useMemo(
+    () => buildStudentProducedSites(myPrompts, isCloudUser ? userOwnedSites : [], approvedSites),
+    [myPrompts, isCloudUser, userOwnedSites, approvedSites]
+  );
+
   const promptStats = useMemo(() => {
-    const produced = myPrompts.filter((p) => p.productionStatus === 'הופק').length;
+    const produced = myPrompts.filter(
+      (p) => p.productionStatus === 'הופק' || Boolean(p.createdSiteUrl)
+    ).length;
     return {
       total: myPrompts.length,
       produced,
@@ -981,7 +1015,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       });
       showToast(`הפרומפט "${promptTitle}" נשמר בספרייה!`);
     } catch (err) {
-      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err) });
+      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err, user?.emailVerified) });
     } finally {
       setIsSavingAction(false);
     }
@@ -1045,7 +1079,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       });
       showToast(`הפרומפט "${promptTitle}" נטען לספרייה!`);
     } catch (err) {
-      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err) });
+      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err, user?.emailVerified) });
     } finally {
       setIsSavingAction(false);
     }
@@ -1099,7 +1133,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       await updatePromptRecord(item, { productionStatus: nextStatus });
       showToast(`סטטוס "${item.promptName}" עודכן ל-${nextStatus}`);
     } catch (err) {
-      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err) });
+      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err, user?.emailVerified) });
     } finally {
       setIsSavingAction(false);
     }
@@ -1118,7 +1152,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       });
       showToast(draftUrl ? 'הקישור לאתר שנוצר נשמר!' : 'הקישור הוסר.');
     } catch (err) {
-      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err) });
+      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err, user?.emailVerified) });
     } finally {
       setIsSavingAction(false);
     }
@@ -1160,7 +1194,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       setEditingCardId(null);
       showToast(`השינויים ב-"${editCardName || item.promptName}" נשמרו!`);
     } catch (err) {
-      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err) });
+      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err, user?.emailVerified) });
     } finally {
       setIsSavingAction(false);
     }
@@ -1182,7 +1216,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       });
       showToast(`הפרומפט "${item.promptName}" עודכן בתוכן שבעורך!`);
     } catch (err) {
-      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err) });
+      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err, user?.emailVerified) });
     } finally {
       setIsSavingAction(false);
     }
@@ -1199,7 +1233,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       }
       showToast('הפרומפט נמחק מהספרייה');
     } catch (err) {
-      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err) });
+      setLibraryAlert({ type: 'error', text: formatFirestoreWriteError(err, user?.emailVerified) });
     } finally {
       setIsSavingAction(false);
     }
@@ -1252,6 +1286,13 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     setPendingDeleteId(null);
     showToast(`הפרומפט "${item.promptName || item.gameName}" נטען לחלונות 7 השלבים!`);
   };
+
+  useEffect(() => {
+    if (!initialPromptToLoad) return;
+    handleLoadPromptToGenerator(initialPromptToLoad);
+    onConsumedInitialPrompt?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPromptToLoad]);
 
   const handleNextStep = () => {
     if (wizard.currentStep < 7) {
@@ -1349,7 +1390,8 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs cursor-pointer tabular-nums whitespace-nowrap shrink-0"
               >
                 <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>ספרייה ({promptStats.total})</span>
+                <span className="hidden sm:inline">ספריית הפרומטים והאתרים שלי ({promptStats.total})</span>
+                <span className="sm:hidden">הספרייה שלי ({promptStats.total})</span>
               </button>
 
               {isAdminOrEditor && (
@@ -1543,10 +1585,10 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
             <button
               type="button"
               onClick={() => openLibraryModal('save-current')}
-              className="min-h-11 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-slate-700 font-bold text-xs sm:text-sm cursor-pointer"
+              className="min-h-11 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-400/70 font-black text-xs sm:text-sm cursor-pointer"
             >
               <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>פתיחת ספרייה שמורה ({promptStats.total})</span>
+              <span>ספריית הפרומטים והאתרים שלי ({promptStats.total})</span>
             </button>
             <button
               type="button"
@@ -3203,12 +3245,12 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     id="prompt-library-title"
                     className="text-lg sm:text-xl font-black text-lime-300"
                   >
-                    הספרייה שלי — פרומפטים, סטטוס הפקה וקישורים לאתרים
+                    ספריית הפרומטים והאתרים שלי — סטטוס וקישורים
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {isCloudUser
-                      ? `מחובר לענן (${userEmail}) — כל שמירה, טעינה, סטטוס וקישור נשמרים ב-Firestore.`
-                      : 'מצב אורח מקומי (נשמר בדפדפן). התחברו עם Google לשמירה בענן וצפיית המורה.'}
+                      ? `מחובר לענן (${userEmail}) — כאן מופיעים כל הפרומפטים שלך והאתרים שהופקו והוגשו עם סטטוס וקישור ישיר.`
+                      : 'מצב אורח מקומי (נשמר בדפדפן). התחברו עם Google לשמירה בענן וצפייה באתרים שהופקו עבורכם.'}
                   </p>
                 </div>
               </div>
@@ -3225,6 +3267,18 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
+
+            {isCloudUser && user && !user.emailVerified && (
+              <div
+                role="alert"
+                className="rounded-2xl bg-amber-400/15 border border-amber-400 p-3 flex items-center gap-2 text-xs text-amber-100 font-bold"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                <span>
+                  כתובת המייל בחשבון זה אינה מסומנת כמאומתת (emailVerified), ולכן שמירה בענן עשויה להיות חסומה.
+                </span>
+              </div>
+            )}
 
             {!isCloudUser && isFirebaseConfigured && (
               <div className="rounded-2xl bg-amber-400/15 border border-amber-400/60 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
@@ -3559,6 +3613,75 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </form>
             )}
 
+            {/* האתרים שהופקו והוגשו לתלמיד המחובר כולל סטטוס וקישור */}
+            {isCloudUser && (
+              <div className="rounded-2xl bg-[#0b1116] border border-emerald-400/40 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-emerald-300">
+                    <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>האתרים שהופקו והוגשו עבורי ({producedSites.length})</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    כולל סטטוס אישור בפורטל וקישור ישיר לכל אתר
+                  </span>
+                </div>
+
+                {producedSites.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    עדיין לא הופקו או הוגשו אתרים לחשבון זה. לאחר שהמורה יפיק את הפרומפט (או שתגישו אתר בפורטל), תראו כאן את הסטטוס והקישור.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pe-1">
+                    {producedSites.map((entry) => {
+                      const statusMeta = getStudentSiteStatusMeta(entry.status);
+                      return (
+                        <div
+                          key={entry.key}
+                          className="p-2.5 rounded-xl bg-[#101b22] border border-slate-800 flex flex-col justify-between gap-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-black text-xs text-white truncate">
+                              {entry.title}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${statusMeta.badgeClass}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {entry.portalSite && onOpenSiteInPortal && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsLibraryOpen(false);
+                                  onOpenSiteInPortal(entry.portalSite!);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-[11px] cursor-pointer"
+                              >
+                                <span>צפה בפורטל</span>
+                              </button>
+                            )}
+                            {entry.siteUrl && (
+                              <a
+                                href={entry.siteUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 text-cyan-300 border border-cyan-400/50 font-black text-[11px]"
+                              >
+                                <span>פתח אתר</span>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* כותרת וחיפוש בספרייה */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-2">
@@ -3625,6 +3748,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                   const isSiteDraftDirty =
                     siteUrlDrafts[item.id] !== undefined &&
                     siteUrlDrafts[item.id].trim() !== item.createdSiteUrl;
+                  const promptMatch = resolvePromptSiteMatch(
+                    item,
+                    isCloudUser ? userOwnedSites : [],
+                    approvedSites
+                  );
+                  const promptSiteStatusMeta = promptMatch.siteStatus
+                    ? getStudentSiteStatusMeta(promptMatch.siteStatus)
+                    : null;
 
                   return (
                     <div
@@ -3721,8 +3852,36 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                         <>
                           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                             <div className="min-w-0 space-y-1">
-                              <div className="font-black text-sm sm:text-base text-lime-300">
-                                {title}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-black text-sm sm:text-base text-lime-300">
+                                  {title}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-black ${
+                                    item.productionStatus === 'הופק' || Boolean(promptMatch.siteUrl)
+                                      ? 'bg-emerald-400 text-slate-950'
+                                      : 'bg-amber-400 text-slate-950'
+                                  }`}
+                                >
+                                  {item.productionStatus === 'הופק' || Boolean(promptMatch.siteUrl) ? (
+                                    <>
+                                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                      <span>הופק</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Clock className="w-3 h-3" aria-hidden="true" />
+                                      <span>ממתין</span>
+                                    </>
+                                  )}
+                                </span>
+                                {promptSiteStatusMeta && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-black ${promptSiteStatusMeta.badgeClass}`}
+                                  >
+                                    {promptSiteStatusMeta.label}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2">
                                 <span className="text-cyan-300 font-bold">
@@ -3809,7 +3968,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                               placeholder="הדביקו כאן קישור https://sites.google.com/..."
                               className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0b1116] border border-slate-700 focus:border-cyan-400 text-xs font-mono text-white outline-none"
                             />
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 disabled={isSavingAction}
@@ -3822,9 +3981,21 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                               >
                                 שמור קישור
                               </button>
-                              {item.createdSiteUrl && (
+                              {promptMatch.portalSite && onOpenSiteInPortal && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsLibraryOpen(false);
+                                    onOpenSiteInPortal(promptMatch.portalSite!);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs font-black cursor-pointer"
+                                >
+                                  <span>צפה באתר בפורטל</span>
+                                </button>
+                              )}
+                              {(item.createdSiteUrl || promptMatch.siteUrl) && (
                                 <a
-                                  href={item.createdSiteUrl}
+                                  href={item.createdSiteUrl || promptMatch.siteUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 text-cyan-300 border border-cyan-400/50 text-xs font-black"

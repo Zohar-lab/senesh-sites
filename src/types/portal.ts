@@ -36,6 +36,8 @@ export interface StudentSiteItem {
   imageUrl: string;
   status: string;
   createdAt?: string;
+  ownerUid?: string;
+  sourcePromptId?: string;
   isDemo?: boolean;
 }
 

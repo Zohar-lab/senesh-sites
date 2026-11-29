@@ -1635,6 +1635,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           ? normalizeHttpUrl(pendingCanvasSite.imageUrl)
           : '',
         status: 'ממתין',
+        ownerUid: source.ownerUid,
+        sourcePromptId: source.id,
       });
 
       const updatedPromptText =

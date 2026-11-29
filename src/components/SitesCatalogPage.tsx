@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   ChevronDown,
   Clock,
+  FolderOpen,
   Globe,
   Info,
   RefreshCw,
@@ -42,6 +43,7 @@ interface SitesCatalogPageProps {
   onBackHome: () => void;
   onOpenGenerator: () => void;
   onOpenSubmit: () => void;
+  onOpenLibrary?: () => void;
   onRetryLoad?: () => void;
   onOpenAdmin?: () => void;
   onOpenGuide?: (sectionId: GuideSectionId) => void;
@@ -78,6 +80,7 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
   onBackHome,
   onOpenGenerator,
   onOpenSubmit,
+  onOpenLibrary,
   onRetryLoad,
   onOpenAdmin,
   onOpenGuide,
@@ -228,9 +231,21 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
             </div>
           </div>
 
-          <div className="px-3.5 py-1.5 rounded-xl bg-slate-900 border-2 border-cyan-400 text-xs sm:text-sm text-slate-200 tabular-nums shrink-0">
-            <strong className="text-lime-300 font-black text-base ms-1">{sites.length}</strong>{' '}
-            אתרים בגלריה
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {onOpenLibrary && (
+              <button
+                type="button"
+                onClick={onOpenLibrary}
+                className="min-h-10 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border-2 border-lime-400 bg-slate-900 text-lime-300 hover:bg-lime-400 hover:text-slate-950 text-xs sm:text-sm font-black transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>ספריית הפרומטים והאתרים שלי</span>
+              </button>
+            )}
+            <div className="px-3.5 py-1.5 rounded-xl bg-slate-900 border-2 border-cyan-400 text-xs sm:text-sm text-slate-200 tabular-nums shrink-0">
+              <strong className="text-lime-300 font-black text-base ms-1">{sites.length}</strong>{' '}
+              אתרים בגלריה
+            </div>
           </div>
         </div>
       </section>
@@ -345,7 +360,9 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
               <span>
                 {!isFirebaseConfigured && firebaseConfigError
                   ? 'תצורת Firebase חסרה בסביבה זו — מוצגים אתרי פתיחה לדוגמה במקום אתרי התלמידים השמורים.'
-                  : 'מוצגים כעת אתרי פתיחה לדוגמה. התחברו במסוף הניהול כדי לאשר אתרי תלמידים חדשים.'}
+                  : onOpenAdmin
+                    ? 'מוצגים כעת אתרי פתיחה לדוגמה. היכנסו למסוף הניהול כדי לאשר אתרי תלמידים חדשים.'
+                    : 'מוצגים כעת אתרי פתיחה לדוגמה עד לאישור אתרי תלמידים חדשים בפורטל.'}
               </span>
             </div>
             {onOpenAdmin && (
@@ -546,7 +563,9 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
               </h3>
               <p className="text-sm text-slate-600 max-w-md mx-auto">
                 {sites.length === 0
-                  ? 'עדיין לא אושרו אתרים בפורטל. הגישו אתר Google Sites חדש או אשרו אתרים במסוף הניהול!'
+                  ? onOpenAdmin
+                    ? 'עדיין לא אושרו אתרים בפורטל. הגישו אתר Google Sites חדש או אשרו אתרים במסוף הניהול!'
+                    : 'עדיין לא אושרו אתרים בפורטל. מוזמנים להגיש אתר Google Sites חדש!'
                   : 'נסו לשנות את מילות החיפוש או לבחור תווית ושכבת גיל אחרות.'}
               </p>
               {hasActiveFilters && (

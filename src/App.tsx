@@ -4,9 +4,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookOpen,
+  FolderOpen,
   Gamepad2,
   Info,
   LayoutGrid,
+  LogIn,
+  LogOut,
   Menu,
   PlusCircle,
   RefreshCw,
@@ -22,18 +25,27 @@ import { PortalGuideModal } from './components/PortalGuideModal';
 import { SiteCard } from './components/SiteCard';
 import { SitesCatalogPage } from './components/SitesCatalogPage';
 import { SiteShowcaseModal } from './components/SiteShowcaseModal';
+import { StudentLibraryModal } from './components/StudentLibraryModal';
 import { SubmitSiteModal } from './components/SubmitSiteModal';
 import { DEMO_SITES, INITIAL_DEMO_FEEDBACK } from './data/mockSites';
 import { GuideSectionId } from './data/portalGuide';
 import { firebaseConfigError, isFirebaseConfigured } from './services/firebaseApp';
 import {
   addFeedbackToFirestore,
+  checkEditorAuthorization,
   subscribeApprovedSites,
   subscribeFeedbacks,
+  subscribeUserOwnedSites,
+  subscribeUserPrompts,
 } from './services/firestorePortal';
-import { googleSignIn, initAuth, logout } from './services/googleAuth';
-import { PortalPage, SiteFeedback, StudentSiteItem } from './types/portal';
-import { sortSites } from './utils/portalUtils';
+import { googleSignIn, initAuth, isSuperAdminEmail, logout } from './services/googleAuth';
+import {
+  PortalPage,
+  SavedGamePromptItem,
+  SiteFeedback,
+  StudentSiteItem,
+} from './types/portal';
+import { sanitizeStudentDisplayName, sortSites } from './utils/portalUtils';
 
 function resolvePageFromHash(): PortalPage {
   if (typeof window === 'undefined') return 'home';
@@ -87,11 +99,19 @@ export default function App() {
   const [guideSectionId, setGuideSectionId] = useState<GuideSectionId | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
-  // מצב Google Auth (Firebase Auth בלבד) + מסוף ניהול
+  // מצב Google Auth (Firebase Auth בלבד) + מסוף ניהול למורשים + ספריית התלמיד
   const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  const [isAdminAuthorized, setIsAdminAuthorized] = useState<boolean>(false);
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(false);
+  const [isLibraryOpen, setIsLibraryOpen] = useState<boolean>(false);
+  const [studentPrompts, setStudentPrompts] = useState<SavedGamePromptItem[]>([]);
+  const [isStudentPromptsLoading, setIsStudentPromptsLoading] = useState<boolean>(false);
+  const [studentPromptsError, setStudentPromptsError] = useState<string | null>(null);
+  const [userOwnedSites, setUserOwnedSites] = useState<StudentSiteItem[]>([]);
+  const [promptToLoadInGenerator, setPromptToLoadInGenerator] =
+    useState<SavedGamePromptItem | null>(null);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -166,6 +186,82 @@ export default function App() {
     };
   }, [isAuthReady, subscriptionNonce]);
 
+  // בדיקה האם המשתמש המחובר הוא מנהל / עורך מורשה (כפתורי ניהול מוצגים רק לאחר זיהוי מורשה)
+  useEffect(() => {
+    if (!isFirebaseConfigured || !authUser?.uid || !authUser?.email) {
+      setIsAdminAuthorized(false);
+      setIsAdminOpen(false);
+      return;
+    }
+
+    const normalizedEmail = authUser.email.trim().toLowerCase();
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const allowed =
+          Boolean(authUser.emailVerified && isSuperAdminEmail(normalizedEmail)) ||
+          (await checkEditorAuthorization(normalizedEmail));
+        if (cancelled) return;
+        setIsAdminAuthorized(allowed);
+        if (!allowed) {
+          setIsAdminOpen(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setIsAdminAuthorized(false);
+          setIsAdminOpen(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser]);
+
+  // האזנה לפרומפטים ולאתרים המקושרים של המשתמש המחובר עבור "ספריית הפרומטים והאתרים שלי"
+  useEffect(() => {
+    if (!isFirebaseConfigured || !authUser?.uid) {
+      setStudentPrompts([]);
+      setUserOwnedSites([]);
+      setIsStudentPromptsLoading(false);
+      setStudentPromptsError(null);
+      return;
+    }
+
+    setIsStudentPromptsLoading(true);
+    setStudentPromptsError(null);
+
+    const unsubPrompts = subscribeUserPrompts(
+      authUser.uid,
+      (items) => {
+        setStudentPrompts(items);
+        setIsStudentPromptsLoading(false);
+        setStudentPromptsError(null);
+      },
+      (err) => {
+        setIsStudentPromptsLoading(false);
+        setStudentPromptsError(formatFirestoreLoadError(err));
+      }
+    );
+
+    const unsubOwnedSites = subscribeUserOwnedSites(
+      authUser.uid,
+      (owned) => {
+        setUserOwnedSites(owned);
+      },
+      () => {
+        // תמיכה אחורה אם כללי האבטחה ב-Firestore טרם עודכנו ל-ownerUid
+      }
+    );
+
+    return () => {
+      unsubPrompts();
+      unsubOwnedSites();
+    };
+  }, [authUser?.uid, subscriptionNonce]);
+
   const handleRetryFirestoreLoad = () => {
     if (!isFirebaseConfigured) return;
     setHasLoadedFirestore(false);
@@ -186,7 +282,23 @@ export default function App() {
   const handleGoogleSignOut = async () => {
     await logout();
     setAuthUser(null);
+    setIsAdminAuthorized(false);
+    setIsAdminOpen(false);
   };
+
+  const handleOpenPromptInGenerator = (prompt: SavedGamePromptItem) => {
+    setPromptToLoadInGenerator(prompt);
+    navigateTo('generator');
+  };
+
+  const signedInShortLabel = useMemo(() => {
+    if (!authUser) return '';
+    return (
+      sanitizeStudentDisplayName(authUser.displayName || '') ||
+      (authUser.email || '').split('@')[0] ||
+      'מחובר/ת'
+    );
+  }, [authUser]);
 
   const isLoading = !hasLoadedFirestore;
   const usingDemoFallback = hasLoadedFirestore && firestoreSites.length === 0;
@@ -261,7 +373,7 @@ export default function App() {
 
           <nav
             aria-label="ניווט ראשי"
-            className="hidden md:flex items-center gap-5 text-sm font-bold text-slate-200"
+            className="hidden md:flex items-center gap-3 lg:gap-5 text-xs lg:text-sm font-bold text-slate-200"
           >
             <button
               type="button"
@@ -300,21 +412,62 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setIsAdminOpen(true)}
-              aria-label={authUser ? `ניהול הפורטל (מחובר: ${authUser.email || ''})` : 'ניהול הפורטל'}
-              title={authUser ? `מחובר כעת: ${authUser.email || ''}` : 'התחברות וניהול הפורטל'}
-              className={`hidden md:inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                authUser
-                  ? 'border-emerald-400 bg-emerald-950/80 text-emerald-300 hover:bg-emerald-400 hover:text-slate-950'
-                  : 'border-cyan-400 bg-slate-900 text-cyan-300 hover:bg-cyan-400 hover:text-slate-950'
-              }`}
+              onClick={() => {
+                setIsMobileMenuOpen(false);
+                setIsLibraryOpen(true);
+              }}
+              aria-label="ספריית הפרומטים והאתרים שלי"
+              className="hidden md:inline-flex min-h-9 items-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-lg border-2 border-cyan-400 bg-slate-900 text-cyan-300 hover:bg-cyan-400 hover:text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{authUser ? 'ניהול · מחובר' : 'ניהול'}</span>
+              <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>ספריית הפרומטים והאתרים שלי</span>
+              {authUser && studentPrompts.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded bg-cyan-400/20 text-[11px] font-black tabular-nums">
+                  {studentPrompts.length}
+                </span>
+              )}
             </button>
+
+            {isAdminAuthorized && (
+              <button
+                type="button"
+                onClick={() => setIsAdminOpen(true)}
+                aria-label={`ניהול הפורטל (מחובר: ${authUser?.email || ''})`}
+                title={`מחובר כמנהל: ${authUser?.email || ''}`}
+                className="hidden md:inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border-2 border-amber-400 bg-amber-950/70 text-amber-300 hover:bg-amber-400 hover:text-slate-950 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>ניהול</span>
+              </button>
+            )}
+
+            {authUser ? (
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignOut()}
+                title={`מחובר: ${authUser.email || ''} — לחצו להתנתקות`}
+                aria-label={`מחובר: ${authUser.email || ''} — התנתקות`}
+                className="hidden md:inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-400/70 bg-emerald-950/70 text-emerald-300 hover:bg-emerald-900 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden lg:inline">{signedInShortLabel}</span>
+              </button>
+            ) : (
+              isFirebaseConfigured && (
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="hidden md:inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-900 text-slate-100 hover:border-lime-400 hover:text-lime-300 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isSigningIn ? 'מתחבר...' : 'התחברות'}</span>
+                </button>
+              )
+            )}
 
             <button
               type="button"
@@ -399,13 +552,56 @@ export default function App() {
               type="button"
               onClick={() => {
                 setIsMobileMenuOpen(false);
-                setIsAdminOpen(true);
+                setIsLibraryOpen(true);
               }}
-              className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+              className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-cyan-400/15 border border-cyan-400 text-cyan-300 text-xs font-extrabold cursor-pointer"
             >
-              <ShieldCheck className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-              <span>{authUser ? `מסוף ניהול (${authUser.email || ''})` : 'מסוף ניהול ומורשים'}</span>
+              <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>ספריית הפרומטים והאתרים שלי</span>
             </button>
+
+            {authUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  void handleGoogleSignOut();
+                }}
+                className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/70 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>מחובר/ת: {authUser.email || signedInShortLabel} · התנתקות</span>
+              </button>
+            ) : (
+              isFirebaseConfigured && (
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    void handleGoogleSignIn();
+                  }}
+                  className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  <LogIn className="w-4 h-4 text-lime-300 shrink-0" aria-hidden="true" />
+                  <span>{isSigningIn ? 'מתחבר...' : 'התחברות עם Google'}</span>
+                </button>
+              )
+            )}
+
+            {isAdminAuthorized && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  setIsAdminOpen(true);
+                }}
+                className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-amber-950/70 border border-amber-400 text-amber-300 text-xs font-bold cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>מסוף ניהול ומורשים ({authUser?.email || ''})</span>
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -424,8 +620,9 @@ export default function App() {
             onBackHome={() => navigateTo('home')}
             onOpenGenerator={() => navigateTo('generator')}
             onOpenSubmit={() => setIsSubmitOpen(true)}
+            onOpenLibrary={() => setIsLibraryOpen(true)}
             onRetryLoad={handleRetryFirestoreLoad}
-            onOpenAdmin={() => setIsAdminOpen(true)}
+            onOpenAdmin={isAdminAuthorized ? () => setIsAdminOpen(true) : undefined}
             onOpenGuide={setGuideSectionId}
           />
         ) : activePage === 'generator' ? (
@@ -438,6 +635,11 @@ export default function App() {
             onOpenCatalog={() => navigateTo('sites')}
             onOpenSubmit={() => setIsSubmitOpen(true)}
             onOpenGuide={setGuideSectionId}
+            approvedSites={firestoreSites}
+            userOwnedSites={userOwnedSites}
+            onOpenSiteInPortal={setActiveSite}
+            initialPromptToLoad={promptToLoadInGenerator}
+            onConsumedInitialPrompt={() => setPromptToLoadInGenerator(null)}
           />
         ) : (
           <>
@@ -505,6 +707,15 @@ export default function App() {
                         <Gamepad2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>מחולל קסם</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsLibraryOpen(true)}
+                        className="min-h-11 inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl border-2 border-lime-400 bg-slate-900/90 text-lime-300 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#a3e635] hover:bg-lime-400 hover:text-slate-950 transition-all cursor-pointer"
+                      >
+                        <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>ספריית הפרומטים והאתרים שלי</span>
+                      </button>
                     </div>
                   </div>
 
@@ -548,14 +759,16 @@ export default function App() {
                         <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>ניסיון טעינה מחדש</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsAdminOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs font-extrabold hover:bg-lime-300 whitespace-nowrap cursor-pointer"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>פתיחת מסוף הניהול</span>
-                      </button>
+                      {isAdminAuthorized && (
+                        <button
+                          type="button"
+                          onClick={() => setIsAdminOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs font-extrabold hover:bg-lime-300 whitespace-nowrap cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>פתיחת מסוף הניהול</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : usingDemoFallback && (
@@ -568,17 +781,21 @@ export default function App() {
                       <span>
                         {!isFirebaseConfigured && firebaseConfigError
                           ? 'תצורת Firebase חסרה בסביבה זו — מוצגים אתרי פתיחה לדוגמה במקום אתרי התלמידים השמורים.'
-                          : 'מוצגים כעת אתרי פתיחה לדוגמה. התחברו במסוף הניהול כדי לאשר אתרי Google Sites שהגישו תלמידים או לייבא קובץ CSV.'}
+                          : isAdminAuthorized
+                            ? 'מוצגים כעת אתרי פתיחה לדוגמה. היכנסו למסוף הניהול כדי לאשר אתרי Google Sites שהגישו תלמידים או לייבא קובץ CSV.'
+                            : 'מוצגים כעת אתרי פתיחה לדוגמה עד לאישור אתרי תלמידים חדשים בפורטל.'}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsAdminOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs font-extrabold hover:bg-lime-300 whitespace-nowrap cursor-pointer shrink-0"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>פתיחת מסוף הניהול</span>
-                    </button>
+                    {isAdminAuthorized && (
+                      <button
+                        type="button"
+                        onClick={() => setIsAdminOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs font-extrabold hover:bg-lime-300 whitespace-nowrap cursor-pointer shrink-0"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>פתיחת מסוף הניהול</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -813,18 +1030,27 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setIsLibraryOpen(true)}
+              className="hover:text-cyan-300 transition-colors cursor-pointer"
+            >
+              ספריית הפרומטים והאתרים שלי
+            </button>
+            <button
+              type="button"
               onClick={() => setGuideSectionId('portal-overview')}
               className="hover:text-cyan-300 transition-colors cursor-pointer"
             >
               מדריך ורציונל פדגוגי
             </button>
-            <button
-              type="button"
-              onClick={() => setIsAdminOpen(true)}
-              className="hover:text-amber-300 transition-colors cursor-pointer"
-            >
-              ניהול ומורשים
-            </button>
+            {isAdminAuthorized && (
+              <button
+                type="button"
+                onClick={() => setIsAdminOpen(true)}
+                className="hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                ניהול ומורשים
+              </button>
+            )}
           </div>
         </div>
       </footer>
@@ -845,16 +1071,37 @@ export default function App() {
         onOpenGuide={setGuideSectionId}
       />
 
-      {/* מסוף ניהול הפורטל (Firestore בלבד) */}
-      <AdminConsoleModal
-        isOpen={isAdminOpen}
-        onClose={() => setIsAdminOpen(false)}
+      {/* מודאל ספריית הפרומטים והאתרים שלי לתלמידים */}
+      <StudentLibraryModal
+        isOpen={isLibraryOpen}
+        onClose={() => setIsLibraryOpen(false)}
         user={authUser}
         isSigningIn={isSigningIn}
         onSignIn={handleGoogleSignIn}
         onSignOut={handleGoogleSignOut}
-        onOpenGuide={setGuideSectionId}
+        prompts={studentPrompts}
+        isPromptsLoading={isStudentPromptsLoading}
+        promptsError={studentPromptsError}
+        userOwnedSites={userOwnedSites}
+        approvedSites={firestoreSites}
+        onOpenSiteInPortal={setActiveSite}
+        onOpenPromptInGenerator={handleOpenPromptInGenerator}
+        onOpenNewGenerator={() => navigateTo('generator')}
+        onOpenSubmitSite={() => setIsSubmitOpen(true)}
       />
+
+      {/* מסוף ניהול הפורטל (למנהלים ומורשים בלבד) */}
+      {isAdminAuthorized && (
+        <AdminConsoleModal
+          isOpen={isAdminOpen}
+          onClose={() => setIsAdminOpen(false)}
+          user={authUser}
+          isSigningIn={isSigningIn}
+          onSignIn={handleGoogleSignIn}
+          onSignOut={handleGoogleSignOut}
+          onOpenGuide={setGuideSectionId}
+        />
+      )}
 
       {/* מודאל המדריך האינטראקטיבי והרציונל הפדגוגי עם חיפוש ואינדקס */}
       <PortalGuideModal
