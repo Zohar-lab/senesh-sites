@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   Cloud,
+  Compass,
   Copy,
   Download,
   ExternalLink,
@@ -17,12 +18,12 @@ import {
   FolderOpen,
   Gamepad2,
   HardDrive,
+  KeyRound,
+  Layers,
   Lightbulb,
   Link2,
   LogIn,
-  LogOut,
   Maximize2,
-  MonitorPlay,
   MoreHorizontal,
   Pause,
   Pencil,
@@ -55,10 +56,18 @@ import { isSuperAdminEmail } from '../services/googleAuth';
 import {
   GamePromptWizardState,
   GameSimulatorTab,
+  MagicCreationType,
   PromptProductionStatus,
   SavedGamePromptItem,
 } from '../types/portal';
-import { GuideSectionId, STEP_STUDENT_HELP } from '../data/portalGuide';
+import { GuideSectionId } from '../data/portalGuide';
+import {
+  buildFinalPromptText,
+  createDefaultWizardState,
+  getCreationTrackConfig,
+  MAGIC_CREATION_TRACKS,
+  parsePromptTextIntoWizardState,
+} from '../data/magicGeneratorConfig';
 import {
   GAME_GENERATOR_URL,
   normalizeHttpUrl,
@@ -79,56 +88,6 @@ interface GamePromptGeneratorPageProps {
 
 const LOCAL_PROMPTS_KEY = 'senesh_game_prompts_v1';
 
-const STEP_META: Array<{
-  num: number;
-  shortLabel: string;
-  title: string;
-  subtitle: string;
-}> = [
-  {
-    num: 1,
-    shortLabel: 'מהות',
-    title: 'שם המשחק ומהותו',
-    subtitle: 'איך קוראים למשחק שלכם ומה הדמות הראשית עושה בו?',
-  },
-  {
-    num: 2,
-    shortLabel: 'השראה',
-    title: 'השראה מהעולם האמיתי',
-    subtitle: 'האם המשחק מבוסס על משחק מוכר מהחצר, הספורט או הקופסה?',
-  },
-  {
-    num: 3,
-    shortLabel: 'ממדים',
-    title: 'עולם המשחק: 2D או 3D',
-    subtitle: 'בחרו את הממדים וזווית המצלמה של המשחק',
-  },
-  {
-    num: 4,
-    shortLabel: 'אתגר',
-    title: 'הקונפליקט והאתגר',
-    subtitle: 'מה מפריע לשחקן להצליח, ואיך מנצחים או נפסלים?',
-  },
-  {
-    num: 5,
-    shortLabel: 'רמות',
-    title: 'רמות מורכבות',
-    subtitle: 'איך המשחק משתנה בין רמה קלה, בינונית וקשה?',
-  },
-  {
-    num: 6,
-    shortLabel: 'עיצוב',
-    title: 'גרפיקה ועיצוב',
-    subtitle: 'בחרו את הסגנון החזותי, הצבעים והדמויות',
-  },
-  {
-    num: 7,
-    shortLabel: 'שליטה',
-    title: 'הדרכה וכפתורי שליטה',
-    subtitle: 'איך שולטים במשחק ומה יופיע במסך ההדרכה לשחקן?',
-  },
-];
-
 const CAMERA_VIEWS: GamePromptWizardState['cameraView'][] = [
   'מבט מלמעלה',
   'מבט מהצד',
@@ -142,255 +101,73 @@ const ART_STYLES: GamePromptWizardState['artStyle'][] = [
   'עולם הטבע',
 ];
 
-function createDefaultWizardState(): GamePromptWizardState {
-  return {
-    currentStep: 1,
-    simulatorTab: 'menu',
-    gameName: '',
-    gameSummary: '',
-    isRealWorldBased: 'no',
-    realWorldGame: '',
-    digitalTwist: '',
-    dimension: '2D',
-    cameraView: 'מבט מהצד',
-    winCondition: '',
-    conflictObstacle: '',
-    loseCondition: '',
-    easyLevel: 'מכשולים איטיים, 5 לבבות חיים',
-    mediumLevel: 'מהירות רגילה, 3 לבבות חיים',
-    hardLevel: 'מכשולים מהירים ורבים, 2 לבבות חיים',
-    artStyle: 'מצויר וצבעוני',
-    characterAndBg: '',
-    controls: 'מקשי החצים לתזוזה ורווח לקפיצה',
-    tutorialText: '',
-  };
+function renderTrackIcon(type: MagicCreationType, className = 'w-6 h-6') {
+  switch (type) {
+    case 'presentation':
+      return <Layers className={className} aria-hidden="true" />;
+    case 'story':
+      return <BookOpen className={className} aria-hidden="true" />;
+    case 'quiz':
+      return <CheckCircle2 className={className} aria-hidden="true" />;
+    case 'poster':
+      return <FileText className={className} aria-hidden="true" />;
+    case 'escape-room':
+      return <KeyRound className={className} aria-hidden="true" />;
+    case 'museum':
+      return <Compass className={className} aria-hidden="true" />;
+    case 'game':
+    default:
+      return <Gamepad2 className={className} aria-hidden="true" />;
+  }
 }
 
-function buildFinalPromptText(state: GamePromptWizardState): string {
-  const name = state.gameName.trim() || '[שם המשחק]';
-  const summary = state.gameSummary.trim() || '[תיאור מהות המשחק]';
-  const realWorld =
-    state.isRealWorldBased === 'yes'
-      ? `מבוסס על המשחק "${state.realWorldGame.trim() || 'משחק מוכר'}" עם שדרוג דיגיטלי: ${
-          state.digitalTwist.trim() || 'כוחות מיוחדים ואתגרים'
-        }`
-      : 'רעיון מקורי לחלוטין';
-  const win = state.winCondition.trim() || '[תנאי הניצחון]';
-  const conflict = state.conflictObstacle.trim() || '[האויבים והמכשולים]';
-  const lose = state.loseCondition.trim() || '[תנאי הפסילה]';
-  const visuals = state.characterAndBg.trim() || '[תיאור הדמות והרקע]';
-  const controls = state.controls.trim() || 'מקשי החצים';
-  const tutorial =
-    state.tutorialText.trim() ||
-    `השתמשו ב-${controls} כדי להגיע ליעד ולהימנע ממכשולים!`;
-
-  return `צור משחק דפדפן אינטראקטיבי, צבעוני ועובד המותאם לילדים בשם "${name}".
-
-1. מהות המשחק וההשראה:
-- מהות המשחק: ${summary}
-- בסיס בעולם האמיתי: ${realWorld}
-
-2. גרפיקה וסביבת המשחק:
-- ממדים וזווית ראייה: המשחק בנוי ב-${state.dimension} מזווית מבט ${state.cameraView}.
-- סגנון גרפי: ${state.artStyle}. עיצוב דמויות ורקע: ${visuals}. הוסף אנימציות חלקות ומשוב ויזואלי ברור בעת איסוף נקודות או פגיעה.
-
-3. הקונפליקט וחוקי המשחק:
-- מטרת השחקן וניצחון: ${win}
-- הקונפליקט המרכזי: ${conflict}
-- תנאי פסילה: ${lose}
-
-4. רמות מורכבות:
-- צור 3 רמות קושי לבחירה:
-  * קל: ${state.easyLevel}
-  * בינוני: ${state.mediumLevel}
-  * קשה: ${state.hardLevel}
-
-5. ממשק, הדרכה וכפתורי שליטה (חובה לממש במלואם):
-- תפריט פתיחה מסודר: מסך פתיחה מעוצב עם שם המשחק "${name}", כפתור "התחל משחק", כפתור "איך משחקים?" ובורר לבחירת "רמת קושי".
-- מסך הדרכה (Tutorial): מסך ברור עם הסבר על המקשים (${controls}) וטקסט ההסבר: "${tutorial}", כולל כפתור "הבנתי, בואו נשחק!".
-- השהיה (Pause): כפתור השהיה בפינת המסך (וגם במקש Esc או P) שעוצר את המשחק ומציג תפריט עם "המשך משחק", "התחלה מחדש" ו"תפריט ראשי".
-- התחלה מחדש (Restart): כפתור בולט להתחלה מחדש גם בתפריט ההשהיה וגם במסך הסיום שמאפס מיד את המשחק.
-- תצוגה עילית (HUD): הצג בזמן אמת ניקוד, לבבות חיים ורמת קושי.`;
-}
-
-function cleanPlaceholder(value: string): string {
-  const trimmed = value.trim();
-  if (/^\[.+\]$/.test(trimmed)) return '';
-  return trimmed;
-}
-
-/**
- * פענוח פרומפט טקסטואלי (מבני או חופשי) בחזרה לשדות 7 השלבים של האשף
- */
-function parsePromptTextIntoWizardState(
-  rawText: string,
-  fallbackGameName?: string
-): { wizardState: GamePromptWizardState; matchedSections: number } {
-  const base = createDefaultWizardState();
-  const text = (rawText || '').replace(/\r\n/g, '\n').trim();
-  let matchedSections = 0;
-
-  if (!text) {
-    if (fallbackGameName?.trim()) {
-      base.gameName = fallbackGameName.trim();
-    }
-    return { wizardState: base, matchedSections: 0 };
-  }
-
-  // שלב 1: שם המשחק ומהותו
-  const titleMatch =
-    text.match(/בשם\s*"([^"]+)"/) ||
-    text.match(/משחק\s+בשם\s*([^\n."]+)/) ||
-    text.match(/שם המשחק\s*:\s*([^\n]+)/);
-  if (titleMatch?.[1]) {
-    const clean = cleanPlaceholder(titleMatch[1]);
-    if (clean) {
-      base.gameName = clean;
-      matchedSections++;
-    }
-  } else if (fallbackGameName?.trim()) {
-    base.gameName = fallbackGameName.trim();
-  }
-
-  const summaryMatch = text.match(/מהות המשחק\s*:\s*([^\n]+)/);
-  if (summaryMatch?.[1]) {
-    const clean = cleanPlaceholder(summaryMatch[1]);
-    if (clean) {
-      base.gameSummary = clean;
-      matchedSections++;
-    }
-  }
-
-  // שלב 2: השראה מהעולם האמיתי
-  const realWorldLineMatch = text.match(/בסיס בעולם האמיתי\s*:\s*([^\n]+)/);
-  if (realWorldLineMatch?.[1]) {
-    const line = realWorldLineMatch[1].trim();
-    matchedSections++;
-    if (line.includes('רעיון מקורי')) {
-      base.isRealWorldBased = 'no';
-    } else {
-      const rwMatch = line.match(
-        /מבוסס על המשחק\s*"([^"]*)"\s*עם שדרוג דיגיטלי\s*:\s*(.+)$/
-      );
-      if (rwMatch) {
-        base.isRealWorldBased = 'yes';
-        base.realWorldGame = cleanPlaceholder(rwMatch[1] || '');
-        base.digitalTwist = cleanPlaceholder(rwMatch[2] || '');
-      } else {
-        base.isRealWorldBased = 'yes';
-        base.realWorldGame = line;
-      }
-    }
-  }
-
-  // שלב 3: ממדים וזווית מצלמה
-  const dimMatch = text.match(/\b(2D|3D)\b/i);
-  if (dimMatch?.[1]) {
-    base.dimension = dimMatch[1].toUpperCase() === '3D' ? '3D' : '2D';
-    matchedSections++;
-  }
-  for (const cam of CAMERA_VIEWS) {
-    if (text.includes(cam)) {
-      base.cameraView = cam;
-      break;
-    }
-  }
-
-  // שלב 4: קונפליקט, ניצחון ופסילה
-  const winMatch = text.match(/(?:מטרת השחקן וניצחון|איך מנצחים|ניצחון)\s*:\s*([^\n]+)/);
-  if (winMatch?.[1]) {
-    const clean = cleanPlaceholder(winMatch[1]);
-    if (clean) {
-      base.winCondition = clean;
-      matchedSections++;
-    }
-  }
-
-  const conflictMatch = text.match(/(?:הקונפליקט המרכזי|קונפליקט|מכשולים)\s*:\s*([^\n]+)/);
-  if (conflictMatch?.[1]) {
-    const clean = cleanPlaceholder(conflictMatch[1]);
-    if (clean) {
-      base.conflictObstacle = clean;
-      matchedSections++;
-    }
-  }
-
-  const loseMatch = text.match(/(?:תנאי פסילה|מתי נפסלים|פסילה)\s*:\s*([^\n]+)/);
-  if (loseMatch?.[1]) {
-    const clean = cleanPlaceholder(loseMatch[1]);
-    if (clean) {
-      base.loseCondition = clean;
-      matchedSections++;
-    }
-  }
-
-  // שלב 5: רמות מורכבות
-  const easyMatch = text.match(/(?:\*\s*)?קל\s*:\s*([^\n]+)/);
-  if (easyMatch?.[1]) {
-    base.easyLevel = easyMatch[1].trim();
-    matchedSections++;
-  }
-  const medMatch = text.match(/(?:\*\s*)?בינוני\s*:\s*([^\n]+)/);
-  if (medMatch?.[1]) {
-    base.mediumLevel = medMatch[1].trim();
-  }
-  const hardMatch = text.match(/(?:\*\s*)?קשה\s*:\s*([^\n]+)/);
-  if (hardMatch?.[1]) {
-    base.hardLevel = hardMatch[1].trim();
-  }
-
-  // שלב 6: גרפיקה ועיצוב
-  for (const style of ART_STYLES) {
-    if (text.includes(style) || (style.includes('פיקסל') && text.includes('פיקסל'))) {
-      base.artStyle = style;
-      break;
-    }
-  }
-  const visualsMatch = text.match(
-    /עיצוב דמויות ורקע\s*:\s*(.+?)(?:\.\s*הוסף אנימציות|\n|$)/
-  );
-  if (visualsMatch?.[1]) {
-    const clean = cleanPlaceholder(visualsMatch[1]);
-    if (clean) {
-      base.characterAndBg = clean;
-      matchedSections++;
-    }
-  }
-
-  // שלב 7: מקשי שליטה והדרכה
-  const tutorialBlockMatch = text.match(
-    /הסבר על המקשים\s*\(([^)]+)\)\s*וטקסט ההסבר\s*:\s*"([^"]*)"/
-  );
-  if (tutorialBlockMatch) {
-    if (tutorialBlockMatch[1]?.trim()) {
-      base.controls = tutorialBlockMatch[1].trim();
-    }
-    if (tutorialBlockMatch[2]?.trim()) {
-      base.tutorialText = tutorialBlockMatch[2].trim();
-    }
-    matchedSections++;
-  } else {
-    const controlsMatch = text.match(/(?:מקשי שליטה|מקשים|שליטה)\s*:\s*([^\n]+)/);
-    if (controlsMatch?.[1]) {
-      base.controls = controlsMatch[1].trim();
-    }
-    const tutMatch = text.match(/(?:טקסט הדרכה|הדרכה)\s*:\s*([^\n]+)/);
-    if (tutMatch?.[1]) {
-      base.tutorialText = tutMatch[1].trim();
-    }
-  }
-
-  // השלמת חסרים אם הפרומפט חופשי ולא בפורמט המובנה
-  if (!base.gameName) {
-    const firstLine = text.split('\n')[0]?.replace(/^["#\s*-]+|["\s.]+$/g, '') || '';
-    base.gameName = firstLine.slice(0, 60) || fallbackGameName?.trim() || 'משחק מיובא';
-  }
-  if (!base.gameSummary) {
-    base.gameSummary = text.slice(0, 550);
-  }
-
-  return { wizardState: base, matchedSections };
-}
+const TRACK_CARD_ACCENTS: Record<
+  MagicCreationType,
+  { border: string; iconBg: string; titleText: string; ctaText: string }
+> = {
+  game: {
+    border: 'border-lime-400/60 hover:border-lime-400',
+    iconBg: 'bg-lime-400 text-slate-950',
+    titleText: 'text-lime-300',
+    ctaText: 'text-lime-300',
+  },
+  presentation: {
+    border: 'border-cyan-400/60 hover:border-cyan-400',
+    iconBg: 'bg-cyan-400 text-slate-950',
+    titleText: 'text-cyan-300',
+    ctaText: 'text-cyan-300',
+  },
+  story: {
+    border: 'border-pink-400/60 hover:border-pink-400',
+    iconBg: 'bg-pink-400 text-slate-950',
+    titleText: 'text-pink-300',
+    ctaText: 'text-pink-300',
+  },
+  quiz: {
+    border: 'border-amber-400/60 hover:border-amber-400',
+    iconBg: 'bg-amber-400 text-slate-950',
+    titleText: 'text-amber-300',
+    ctaText: 'text-amber-300',
+  },
+  poster: {
+    border: 'border-emerald-400/60 hover:border-emerald-400',
+    iconBg: 'bg-emerald-400 text-slate-950',
+    titleText: 'text-emerald-300',
+    ctaText: 'text-emerald-300',
+  },
+  'escape-room': {
+    border: 'border-violet-400/60 hover:border-violet-400',
+    iconBg: 'bg-violet-400 text-slate-950',
+    titleText: 'text-violet-300',
+    ctaText: 'text-violet-300',
+  },
+  museum: {
+    border: 'border-sky-400/60 hover:border-sky-400',
+    iconBg: 'bg-sky-400 text-slate-950',
+    titleText: 'text-sky-300',
+    ctaText: 'text-sky-300',
+  },
+};
 
 function loadLocalPrompts(): SavedGamePromptItem[] {
   if (typeof window === 'undefined') return [];
@@ -500,8 +277,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
   const signInAttemptRef = useRef<number>(0);
 
   const [wizard, setWizard] = useState<GamePromptWizardState>(() =>
-    createDefaultWizardState()
+    createDefaultWizardState('game')
   );
+  const [showPreMenu, setShowPreMenu] = useState(true);
   const [isManualEdited, setIsManualEdited] = useState(false);
   const [manualPromptText, setManualPromptText] = useState('');
   const [activeLoadedPromptId, setActiveLoadedPromptId] = useState<string | null>(null);
@@ -810,10 +588,40 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     confettiRafRef.current = window.requestAnimationFrame(tick);
   };
 
+  const activeTrack = useMemo(
+    () => getCreationTrackConfig(wizard.creationType),
+    [wizard.creationType]
+  );
   const generatedPromptText = useMemo(() => buildFinalPromptText(wizard), [wizard]);
   const effectivePromptText = isManualEdited ? manualPromptText : generatedPromptText;
-  const activeStepMeta = STEP_META[wizard.currentStep - 1] || STEP_META[0];
-  const activeStepHelp = STEP_STUDENT_HELP[wizard.currentStep] || STEP_STUDENT_HELP[1];
+  const activeStepMeta = activeTrack.steps[wizard.currentStep - 1] || activeTrack.steps[0];
+  const activeStepHelp = activeTrack.stepHelp[wizard.currentStep] || activeTrack.stepHelp[1];
+  const hasStartedCurrentWork = Boolean(
+    wizard.gameName.trim() ||
+      wizard.gameSummary.trim() ||
+      wizard.winCondition.trim() ||
+      wizard.characterAndBg.trim() ||
+      isManualEdited
+  );
+
+  const handleSelectCreationTrack = (type: MagicCreationType) => {
+    const selectedTrack = getCreationTrackConfig(type);
+    const sameType = (wizard.creationType || 'game') === type;
+    if (!sameType || !hasStartedCurrentWork) {
+      setWizard(
+        createDefaultWizardState(
+          type,
+          type === 'presentation' ? wizard.presentationFocus || 'research' : 'research'
+        )
+      );
+      setIsManualEdited(false);
+      setManualPromptText('');
+      setActiveLoadedPromptId(null);
+    }
+    setShowPreMenu(false);
+    setMobilePane('wizard');
+    showToast(`נבחר מסלול: ${selectedTrack.title}`);
+  };
 
   const applyStepExample = (patch: Partial<GamePromptWizardState>, label: string) => {
     setWizard((prev) => ({ ...prev, ...patch }));
@@ -838,7 +646,10 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     return myPrompts.filter((item) => {
       const matchStatus =
         libraryStatusFilter === 'הכל' || item.productionStatus === libraryStatusFilter;
-      const haystack = `${item.promptName} ${item.gameName} ${item.creatorFirstName} ${item.className} ${item.createdSiteUrl}`.toLowerCase();
+      const trackLabel = getCreationTrackConfig(
+        item.creationType || item.wizardState?.creationType
+      ).shortLabel;
+      const haystack = `${item.promptName} ${item.gameName} ${trackLabel} ${item.creatorFirstName} ${item.className} ${item.createdSiteUrl}`.toLowerCase();
       const matchQuery = !q || haystack.includes(q);
       return matchStatus && matchQuery;
     });
@@ -849,7 +660,10 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     return allAdminPrompts.filter((item) => {
       const matchStatus =
         adminStatusFilter === 'הכל' || item.productionStatus === adminStatusFilter;
-      const haystack = `${item.promptName} ${item.gameName} ${item.creatorFirstName} ${item.className} ${item.ownerEmail || ''} ${item.createdSiteUrl}`.toLowerCase();
+      const trackLabel = getCreationTrackConfig(
+        item.creationType || item.wizardState?.creationType
+      ).shortLabel;
+      const haystack = `${item.promptName} ${item.gameName} ${trackLabel} ${item.creatorFirstName} ${item.className} ${item.ownerEmail || ''} ${item.createdSiteUrl}`.toLowerCase();
       const matchQuery = !q || haystack.includes(q);
       return matchStatus && matchQuery;
     });
@@ -879,11 +693,16 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
   const loadTextIntoSevenSteps = (
     rawText: string,
     fallbackGameName?: string,
-    options?: { startAtStep?: number; keepManualIfCustom?: boolean }
+    options?: {
+      startAtStep?: number;
+      keepManualIfCustom?: boolean;
+      explicitType?: MagicCreationType;
+    }
   ) => {
     const { wizardState, matchedSections } = parsePromptTextIntoWizardState(
       rawText,
-      fallbackGameName
+      fallbackGameName,
+      options?.explicitType
     );
     setWizard({
       ...wizardState,
@@ -898,64 +717,74 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       setManualPromptText(rawText);
     }
 
+    setShowPreMenu(false);
     setIsExpandedEditorOpen(false);
     setIsExportModalOpen(false);
     setIsLibraryOpen(false);
     setIsAllPromptsOpen(false);
     showToast(
       matchedSections >= 2
-        ? 'הפרומפט פוענח ונטען לכל 7 שלבי האשף!'
-        : 'שם המשחק ומהותו נטענו ל-7 השלבים — אפשר להשלים את שאר השלבים כרצונכם!'
+        ? 'הפרומפט פוענח ונטען לכל 7 שלבי המחולל!'
+        : 'הכותרת והמהות נטענו ל-7 השלבים — אפשר להשלים את שאר השלבים כרצונכם!'
     );
   };
 
   const handleAutoGenerateTutorial = () => {
-    const name = wizard.gameName.trim() || 'המשחק';
-    const win = wizard.winCondition.trim() || 'לאסוף את כל הנקודות';
-    const obs = wizard.conflictObstacle.trim() || 'מהמכשולים';
-    const controls = wizard.controls.trim() || 'מקשי החצים';
-    updateField(
-      'tutorialText',
-      `ברוכים הבאים ל-${name}! השתמשו ב-${controls} כדי ${win}, והיזהרו ${obs}. בהצלחה!`
-    );
-    showToast('הדרכה אוטומטית נוצרה בהצלחה!');
+    const name = wizard.gameName.trim() || activeTrack.nounDefinite;
+    const win = wizard.winCondition.trim() || 'להשלים את המשימה בהצלחה';
+    const controls = wizard.controls.trim() || activeTrack.defaults.controls;
+
+    let generated = '';
+    switch (activeTrack.id) {
+      case 'presentation':
+        generated = `ברוכים הבאים למצגת "${name}"! השתמשו ב-${controls} כדי לטייל בין השקופיות ולגלות איך ${win}.`;
+        break;
+      case 'story':
+        generated = `סיפור הרפתקה שבו אתם בוחרים! השתמשו ב-${controls} בכל צומת כדי לנסות להגיע אל היעד: ${win}.`;
+        break;
+      case 'quiz':
+        generated = `מוכנים לחידון "${name}"? השתמשו ב-${controls}, בדקו את הידע שלכם ונסו ${win}!`;
+        break;
+      case 'poster':
+        generated = `לחצו על נקודות המידע הזוהרות בכרזה "${name}" בעזרת ${controls} וגלו איך ${win}.`;
+        break;
+      case 'escape-room':
+        generated = `ברוכים הבאים לחדר הבריחה "${name}"! סרקו חפצים בעזרת ${controls}, פצחו את הצפנים והשלימו: ${win}.`;
+        break;
+      case 'museum':
+        generated = `שער המוזיאון פתוח בפניכם! השתמשו ב-${controls} כדי לסייר בין המוצגים ולחוות: ${win}.`;
+        break;
+      case 'game':
+      default: {
+        const obs = wizard.conflictObstacle.trim() || 'מהמכשולים';
+        generated = `ברוכים הבאים ל-${name}! השתמשו ב-${controls} כדי ${win}, והיזהרו ${obs}. בהצלחה!`;
+        break;
+      }
+    }
+    updateField('tutorialText', generated);
+    showToast('נוסח פתיחה אוטומטי נוצר בהצלחה!');
   };
 
   const handleFillDemoExample = () => {
+    const demoFocus =
+      activeTrack.demoState.presentationFocus || wizard.presentationFocus || 'research';
     setWizard({
-      ...createDefaultWizardState(),
+      ...createDefaultWizardState(activeTrack.id, demoFocus),
+      ...activeTrack.demoState,
+      creationType: activeTrack.id,
       currentStep: 7,
-      gameName: 'תופסת בחלל',
-      gameSummary:
-        'השחקן שולט באסטרונאוט מרחף שצריך לאסוף קריסטלים זוהרים בתחנת החלל ולברוח מחייזרים תופסים.',
-      isRealWorldBased: 'yes',
-      realWorldGame: 'תופסת',
-      digitalTwist: 'ריחוף באפס כבידה, שער טלפורטציה ומגן אנרגיה ל-3 שניות',
-      dimension: '2D',
-      cameraView: 'מבט מלמעלה',
-      winCondition: 'אוספים 20 קריסטלים זוהרים לפני שנגמר הזמן',
-      conflictObstacle: 'חייזרים סגולים שרודפים אחרי השחקן ומטאורים מרחפים',
-      loseCondition: 'כשהחייזרים תופסים את השחקן 3 פעמים ונגמרים הלבבות',
-      easyLevel: '2 חייזרים איטיים, 5 לבבות חיים',
-      mediumLevel: '4 חייזרים במהירות רגילה, 3 לבבות חיים',
-      hardLevel: '6 חייזרים מהירים ומטאורים זזים, 2 לבבות חיים',
-      artStyle: 'חלל וניאון זוהר',
-      characterAndBg:
-        'אסטרונאוט בחליפה ירוקה זוהרת על רקע גלקסיה כהה עם כוכבים וכוכבי לכת צבעוניים.',
-      controls: 'מקשי החצים לתזוזה ורווח להפעלת מגן אנרגיה',
-      tutorialText:
-        'הזיזו את האסטרונאוט בעזרת החצים, אספו 20 קריסטלים ולחצו רווח להפעלת מגן כשחייזר מתקרב!',
     });
+    setShowPreMenu(false);
     setIsManualEdited(false);
     setManualPromptText('');
     setActiveLoadedPromptId(null);
     setIsWizardToolsOpen(false);
     launchConfetti();
-    showToast('דוגמת "תופסת בחלל" מולאה ב-7 השלבים!');
+    showToast(`הדוגמה "${activeTrack.demoState.gameName || activeTrack.title}" מולאה ב-7 השלבים!`);
   };
 
   const handleResetWizard = () => {
-    setWizard(createDefaultWizardState());
+    setWizard(createDefaultWizardState(activeTrack.id, wizard.presentationFocus || 'research'));
     setIsManualEdited(false);
     setManualPromptText('');
     setActiveLoadedPromptId(null);
@@ -983,7 +812,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
 
   const handleDownloadTxt = (customText?: string, customFileName?: string) => {
     const text = customText ?? effectivePromptText;
-    const rawName = (customFileName ?? wizard.gameName.trim()) || 'game-prompt';
+    const rawName = (customFileName ?? wizard.gameName.trim()) || 'magic-prompt';
     const fileName = rawName.replace(/[^a-zA-Z0-9\u0590-\u05FF_-]/g, '_');
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -999,7 +828,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
 
   const openLibraryModal = (initialTab: 'save-current' | 'import-prompt' = 'save-current') => {
     setLibraryActionTab(initialTab);
-    setLibraryPromptName(wizard.gameName.trim() || 'המשחק החדש שלי');
+    setLibraryPromptName(wizard.gameName.trim() || `${activeTrack.nounDefinite} החדש שלי`);
     setSaveProductionStatus('ממתין');
     setSaveSiteUrl('');
     setLibraryAlert(null);
@@ -1028,10 +857,12 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     }
 
     const nowIso = new Date().toISOString();
+    const resolvedType = input.creationType || input.wizardState?.creationType || 'game';
     const newItem: SavedGamePromptItem = {
       id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      promptName: input.promptName.trim() || input.gameName.trim() || 'פרומפט משחק',
-      gameName: input.gameName.trim() || input.promptName.trim() || 'משחק חדש',
+      promptName: input.promptName.trim() || input.gameName.trim() || 'פרומפט מחולל קסם',
+      gameName: input.gameName.trim() || input.promptName.trim() || 'יצירה חדשה',
+      creationType: resolvedType,
       creatorFirstName: sanitizeStudentDisplayName(input.creatorFirstName) || 'תלמיד',
       className: input.className.trim().slice(0, 20) || 'כללי',
       promptText: input.promptText.trim(),
@@ -1056,6 +887,12 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     const merged: SaveGamePromptInput = {
       promptName: patch.promptName ?? target.promptName,
       gameName: patch.gameName ?? target.gameName,
+      creationType:
+        patch.creationType ??
+        patch.wizardState?.creationType ??
+        target.creationType ??
+        target.wizardState?.creationType ??
+        'game',
       creatorFirstName: patch.creatorFirstName ?? target.creatorFirstName,
       className: patch.className ?? target.className,
       promptText: patch.promptText ?? target.promptText,
@@ -1120,10 +957,11 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     setIsSavingAction(true);
     try {
       const promptTitle =
-        libraryPromptName.trim() || wizard.gameName.trim() || 'המשחק החדש שלי';
+        libraryPromptName.trim() || wizard.gameName.trim() || `${activeTrack.nounDefinite} החדש שלי`;
       const scope = await createPromptRecord({
         promptName: promptTitle,
         gameName: wizard.gameName.trim() || promptTitle,
+        creationType: wizard.creationType || 'game',
         creatorFirstName: creatorFirstName.trim() || 'תלמיד',
         className: creatorClassName.trim() || 'כללי',
         promptText: effectivePromptText,
@@ -1184,6 +1022,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       const scope = await createPromptRecord({
         promptName: promptTitle,
         gameName: parsed.wizardState.gameName || promptTitle,
+        creationType: parsed.wizardState.creationType || 'game',
         creatorFirstName: creatorFirstName.trim() || 'תלמיד',
         className: importClassName.trim() || creatorClassName.trim() || 'כללי',
         promptText: importPromptText,
@@ -1224,6 +1063,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
           await createGamePromptInFirestore(user!.uid, userEmail, {
             promptName: item.promptName,
             gameName: item.gameName,
+            creationType: item.creationType || item.wizardState?.creationType || 'game',
             creatorFirstName: item.creatorFirstName || creatorFirstName || 'תלמיד',
             className: item.className || 'כללי',
             promptText: item.promptText,
@@ -1299,9 +1139,17 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     setLibraryAlert(null);
     setIsSavingAction(true);
     try {
-      const parsed = parsePromptTextIntoWizardState(editCardText, editCardName || item.gameName);
+      const parsed = parsePromptTextIntoWizardState(
+        editCardText,
+        editCardName || item.gameName,
+        item.creationType || item.wizardState?.creationType
+      );
       await updatePromptRecord(item, {
         promptName: editCardName,
+        creationType:
+          parsed.matchedSections >= 2
+            ? parsed.wizardState.creationType
+            : item.creationType || item.wizardState?.creationType || 'game',
         className: editCardClass,
         productionStatus: editCardStatus,
         createdSiteUrl: editCardSiteUrl,
@@ -1325,6 +1173,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       await updatePromptRecord(item, {
         promptName: libraryPromptName.trim() || item.promptName,
         gameName: wizard.gameName.trim() || item.gameName,
+        creationType: wizard.creationType || item.creationType || 'game',
         creatorFirstName: creatorFirstName.trim() || item.creatorFirstName,
         className: creatorClassName.trim() || item.className,
         promptText: effectivePromptText,
@@ -1361,7 +1210,13 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
    */
   const handleLoadPromptToGenerator = (item: SavedGamePromptItem) => {
     if (item.wizardState) {
-      const merged = { ...createDefaultWizardState(), ...item.wizardState, currentStep: 1 };
+      const targetType = item.creationType || item.wizardState.creationType || 'game';
+      const merged = {
+        ...createDefaultWizardState(targetType, item.wizardState.presentationFocus),
+        ...item.wizardState,
+        creationType: targetType,
+        currentStep: 1,
+      };
       setWizard(merged);
       const wizardBuilt = buildFinalPromptText(merged);
       const differsFromWizard =
@@ -1377,7 +1232,8 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     } else {
       const parsed = parsePromptTextIntoWizardState(
         item.promptText,
-        item.gameName || item.promptName
+        item.gameName || item.promptName,
+        item.creationType
       );
       setWizard({ ...parsed.wizardState, currentStep: 1 });
       if (parsed.matchedSections >= 2) {
@@ -1390,6 +1246,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     }
 
     setActiveLoadedPromptId(item.storageScope === 'cloud' || !isCloudUser ? item.id : null);
+    setShowPreMenu(false);
     setIsLibraryOpen(false);
     setIsAllPromptsOpen(false);
     setPendingDeleteId(null);
@@ -1410,7 +1267,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     [myPrompts, activeLoadedPromptId]
   );
 
-  const simGameTitle = wizard.gameName.trim() || 'המשחק המגניב שלי';
+  const simGameTitle = wizard.gameName.trim() || `${activeTrack.nounDefinite} שלי`;
   const promptLineCount = effectivePromptText.split('\n').length;
 
   return (
@@ -1451,24 +1308,45 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 |
               </span>
               <h1 className="font-display text-lg sm:text-2xl font-black text-lime-300 truncate">
-                מחולל המשחקים
+                מחולל קסם
               </h1>
               <span className="text-[11px] font-bold text-amber-300 hidden sm:inline">
                 א׳–ו׳
               </span>
+              {!showPreMenu && (
+                <>
+                  <span aria-hidden="true" className="text-slate-700 hidden md:inline">
+                    ·
+                  </span>
+                  <span className="text-xs font-black text-cyan-300 hidden md:inline">
+                    {activeTrack.shortLabel}
+                  </span>
+                </>
+              )}
               <GuideInfoButton
                 sectionId="generator-overview"
                 onOpenGuide={onOpenGuide}
                 variant="neon"
-                label="מדריך ורציונל למחולל המשחקים"
+                label="מדריך ורציונל למחולל קסם"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!showPreMenu && (
+                <button
+                  type="button"
+                  onClick={() => setShowPreMenu(true)}
+                  className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-lime-300 border border-lime-400/50 font-black text-xs cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>החלף סוג יצירה</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => openLibraryModal('save-current')}
-                className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs cursor-pointer tabular-nums"
+                className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs cursor-pointer tabular-nums whitespace-nowrap shrink-0"
               >
                 <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>ספרייה ({promptStats.total})</span>
@@ -1478,7 +1356,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 <button
                   type="button"
                   onClick={() => setIsAllPromptsOpen(true)}
-                  className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer tabular-nums"
+                  className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer tabular-nums whitespace-nowrap shrink-0"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">כל הפרומפטים ({allAdminPrompts.length})</span>
@@ -1486,15 +1364,17 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setIsWizardToolsOpen(true)}
-                aria-label="אפשרויות אשף (דוגמה ואיפוס)"
-                className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0 text-cyan-300" aria-hidden="true" />
-                <span className="hidden sm:inline">דוגמה ואיפוס</span>
-              </button>
+              {!showPreMenu && (
+                <button
+                  type="button"
+                  onClick={() => setIsWizardToolsOpen(true)}
+                  aria-label="אפשרויות אשף (דוגמה ואיפוס)"
+                  className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0 text-cyan-300" aria-hidden="true" />
+                  <span className="hidden sm:inline">דוגמה ואיפוס</span>
+                </button>
+              )}
 
               {isCloudUser ? (
                 <button
@@ -1511,7 +1391,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                   type="button"
                   disabled={isSigningIn || !isFirebaseConfigured}
                   onClick={() => void handleTriggerGoogleSignIn()}
-                  className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-200 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-60"
+                  className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-200 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{isSigningIn ? 'מתחבר...' : 'שמירה בענן'}</span>
@@ -1531,92 +1411,193 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
           )}
 
           {/* מתג מובייל נקי בין בניית השלבים לבין תצוגת הסימולטור והפרומפט */}
-          <div
-            role="tablist"
-            aria-label="תצוגת עבודה במובייל"
-            className="grid grid-cols-2 gap-2 lg:hidden pt-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobilePane === 'wizard'}
-              onClick={() => setMobilePane('wizard')}
-              className={`min-h-9 py-1.5 px-3 rounded-xl border text-xs font-black transition-colors cursor-pointer ${
-                mobilePane === 'wizard'
-                  ? 'bg-lime-400 text-slate-950 border-lime-400'
-                  : 'bg-slate-900 text-slate-300 border-slate-700'
-              }`}
+          {!showPreMenu && (
+            <div
+              role="tablist"
+              aria-label="תצוגת עבודה במובייל"
+              className="grid grid-cols-2 gap-2 lg:hidden pt-1"
             >
-              בניית המשחק (שלב {wizard.currentStep}/7)
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobilePane === 'preview'}
-              onClick={() => setMobilePane('preview')}
-              className={`min-h-9 py-1.5 px-3 rounded-xl border text-xs font-black transition-colors cursor-pointer ${
-                mobilePane === 'preview'
-                  ? 'bg-cyan-400 text-slate-950 border-cyan-400'
-                  : 'bg-slate-900 text-slate-300 border-slate-700'
-              }`}
-            >
-              סימולטור ופרומפט
-            </button>
-          </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'wizard'}
+                onClick={() => setMobilePane('wizard')}
+                className={`min-h-9 py-1.5 px-3 rounded-xl border text-xs font-black transition-colors cursor-pointer ${
+                  mobilePane === 'wizard'
+                    ? 'bg-lime-400 text-slate-950 border-lime-400'
+                    : 'bg-slate-900 text-slate-300 border-slate-700'
+                }`}
+              >
+                {activeTrack.shortLabel} (שלב {wizard.currentStep}/7)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'preview'}
+                onClick={() => setMobilePane('preview')}
+                className={`min-h-9 py-1.5 px-3 rounded-xl border text-xs font-black transition-colors cursor-pointer ${
+                  mobilePane === 'preview'
+                    ? 'bg-cyan-400 text-slate-950 border-cyan-400'
+                    : 'bg-slate-900 text-slate-300 border-slate-700'
+                }`}
+              >
+                תצוגה ופרומפט
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
       {/* ===================================================================== */}
-      {/* אזור העבודה המרכזי — אשף 7 השלבים (ימין) + תצוגה ועריכה (שמאל)        */}
+      {/* מסך פתיחה מקדים (Pre-Menu): מה התלמידים רוצים ליצור היום?             */}
       {/* ===================================================================== */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* עמודה ימנית: אשף 7 השלבים */}
+      {showPreMenu ? (
         <section
-          className={`lg:col-span-7 space-y-3.5 ${
-            mobilePane === 'wizard' ? 'block' : 'hidden lg:block'
-          }`}
+          aria-labelledby="magic-premenu-heading"
+          className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6"
         >
-          <div className="bg-[#101b22] border border-slate-800 rounded-2xl p-3 shadow-lg">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-black text-cyan-300">
-                בחירת שלב
-              </span>
-              <span className="text-xs font-black text-lime-300 tabular-nums">
-                {wizard.currentStep} / 7
-              </span>
-            </div>
-            <div
-              role="tablist"
-              aria-label="שלבי בניית המשחק"
-              className="grid grid-cols-7 gap-1.5"
+          <div className="bg-[#101b22] border-2 border-lime-400/70 rounded-3xl p-5 sm:p-7 shadow-[0_0_32px_rgba(163,230,53,0.12)] space-y-2 text-center">
+            <h2
+              id="magic-premenu-heading"
+              className="font-display text-2xl sm:text-4xl font-black text-lime-300"
             >
-              {STEP_META.map((step) => {
-                const isActive = step.num === wizard.currentStep;
-                const isDone = step.num < wizard.currentStep;
-                return (
-                  <button
-                    key={step.num}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => updateField('currentStep', step.num)}
-                    className={`py-1.5 px-1 rounded-xl border font-black text-xs transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
-                      isActive
-                        ? 'bg-lime-400 text-slate-950 border-lime-400 shadow-[0_0_10px_rgba(163,230,53,0.35)]'
-                        : isDone
-                          ? 'bg-cyan-400/15 text-cyan-300 border-cyan-400 hover:bg-cyan-400/25'
-                          : 'bg-[#0b1116] text-slate-400 border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    <span className="tabular-nums">{step.num}</span>
-                    <span className="text-[10px] hidden sm:inline font-bold">
-                      {step.shortLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+              ברוכים הבאים למחולל קסם — מה תרצו ליצור היום?
+            </h2>
+            <p className="text-xs sm:text-base text-slate-200 max-w-3xl mx-auto leading-relaxed">
+              בחרו את סוג היצירה שמתאים לכם. כל השאלות, הדוגמאות, התצוגה המקדימה והפרומפט הסופי יתאימו את עצמם אוטומטית לבחירה שלכם!
+            </p>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {MAGIC_CREATION_TRACKS.map((track) => {
+              const accent = TRACK_CARD_ACCENTS[track.id];
+              const isCurrent = (wizard.creationType || 'game') === track.id;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => handleSelectCreationTrack(track.id)}
+                  className={`group text-right p-5 rounded-3xl bg-[#101b22] border-2 ${accent.border} transition-all cursor-pointer flex flex-col justify-between gap-4 shadow-lg hover:-translate-y-0.5`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className={`w-12 h-12 rounded-2xl ${accent.iconBg} flex items-center justify-center shrink-0 shadow`}
+                      >
+                        {renderTrackIcon(track.id, 'w-6 h-6')}
+                      </div>
+                      {isCurrent && hasStartedCurrentWork && (
+                        <span className="text-[11px] font-black text-lime-300">
+                          בעריכה כעת
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className={`text-lg font-black leading-snug ${accent.titleText}`}>
+                      {track.title}
+                    </h3>
+
+                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                      {track.explanation}
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-800 space-y-2">
+                    <p className="text-[11px] text-slate-400 leading-snug">
+                      {track.sampleIdea}
+                    </p>
+                    <div
+                      className={`inline-flex items-center gap-1 text-xs font-black ${accent.ctaText}`}
+                    >
+                      <span>בחר והתחל 7 שלבים</span>
+                      <ArrowLeft
+                        className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-1"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {hasStartedCurrentWork && (
+              <button
+                type="button"
+                onClick={() => setShowPreMenu(false)}
+                className="min-h-11 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-xs sm:text-sm cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>חזור לעריכה הנוכחית ({activeTrack.shortLabel})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openLibraryModal('save-current')}
+              className="min-h-11 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-slate-700 font-bold text-xs sm:text-sm cursor-pointer"
+            >
+              <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>פתיחת ספרייה שמורה ({promptStats.total})</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="min-h-11 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold text-xs sm:text-sm cursor-pointer"
+            >
+              <span>צפייה בגלריית האתרים</span>
+            </button>
+          </div>
+        </section>
+      ) : (
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* עמודה ימנית: אשף 7 השלבים */}
+          <section
+            className={`lg:col-span-7 space-y-3.5 ${
+              mobilePane === 'wizard' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            <div className="bg-[#101b22] border border-slate-800 rounded-2xl p-3 shadow-lg">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-black text-cyan-300">
+                  מסלול: {activeTrack.title} · בחירת שלב
+                </span>
+                <span className="text-xs font-black text-lime-300 tabular-nums">
+                  {wizard.currentStep} / 7
+                </span>
+              </div>
+              <div
+                role="tablist"
+                aria-label={`שלבי בניית ${activeTrack.nounDefinite}`}
+                className="grid grid-cols-7 gap-1.5"
+              >
+                {activeTrack.steps.map((step) => {
+                  const isActive = step.num === wizard.currentStep;
+                  const isDone = step.num < wizard.currentStep;
+                  return (
+                    <button
+                      key={step.num}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => updateField('currentStep', step.num)}
+                      className={`py-1.5 px-1 rounded-xl border font-black text-xs transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                        isActive
+                          ? 'bg-lime-400 text-slate-950 border-lime-400 shadow-[0_0_10px_rgba(163,230,53,0.35)]'
+                          : isDone
+                            ? 'bg-cyan-400/15 text-cyan-300 border-cyan-400 hover:bg-cyan-400/25'
+                            : 'bg-[#0b1116] text-slate-400 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="tabular-nums">{step.num}</span>
+                      <span className="text-[10px] hidden sm:inline font-bold">
+                        {step.shortLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
           <div className="bg-[#101b22] border-2 border-lime-400/70 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-[0_0_25px_rgba(163,230,53,0.08)]">
             <div className="border-b border-slate-800 pb-2.5 mb-3.5 flex flex-wrap items-start justify-between gap-2">
@@ -1676,19 +1657,61 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
 
             {wizard.currentStep === 1 && (
               <div className="space-y-4">
+                {activeTrack.id === 'presentation' && (
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-black text-cyan-300">
+                      סוג המצגת (מיקוד):
+                    </span>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => updateField('presentationFocus', 'research')}
+                        className={`p-3 rounded-2xl border-2 text-right transition-all cursor-pointer ${
+                          (wizard.presentationFocus || 'research') === 'research'
+                            ? 'border-cyan-400 bg-cyan-400/15 text-white'
+                            : 'border-slate-800 bg-[#0b1116] text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="font-black text-xs sm:text-sm text-cyan-300">
+                          נושא חקר לימודי
+                        </div>
+                        <div className="text-[11px] mt-0.5 text-slate-300">
+                          מדעים, היסטוריה, חברה, טבע או תופעה
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateField('presentationFocus', 'hobby')}
+                        className={`p-3 rounded-2xl border-2 text-right transition-all cursor-pointer ${
+                          wizard.presentationFocus === 'hobby'
+                            ? 'border-lime-400 bg-lime-400/15 text-white'
+                            : 'border-slate-800 bg-[#0b1116] text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="font-black text-xs sm:text-sm text-lime-300">
+                          תחביב אישי אהוב
+                        </div>
+                        <div className="text-[11px] mt-0.5 text-slate-300">
+                          ספורט, מוזיקה, ציור, בישול, גיימינג או איסוף
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label
                     htmlFor="gen-game-name"
                     className="block text-xs font-black text-cyan-300 mb-1.5"
                   >
-                    שם המשחק
+                    {activeTrack.fields.nameLabel}
                   </label>
                   <input
                     id="gen-game-name"
                     type="text"
                     value={wizard.gameName}
                     onChange={(e) => updateField('gameName', e.target.value)}
-                    placeholder="למשל: הרפתקאות החתול המעופף"
+                    placeholder={activeTrack.fields.namePlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-lime-400 text-white text-sm font-bold outline-none"
                   />
                 </div>
@@ -1697,14 +1720,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-game-summary"
                     className="block text-xs font-black text-cyan-300 mb-1.5"
                   >
-                    מה עושים במשחק? (ב-1–2 משפטים)
+                    {activeTrack.fields.summaryLabel}
                   </label>
                   <textarea
                     id="gen-game-summary"
                     rows={3}
                     value={wizard.gameSummary}
                     onChange={(e) => updateField('gameSummary', e.target.value)}
-                    placeholder="למשל: השחקן שולט באסטרונאוט שקופץ בין כוכבים, אוסף יהלומים ומתחמק ממטאורים."
+                    placeholder={activeTrack.fields.summaryPlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-lime-400 text-white text-sm outline-none"
                   />
                 </div>
@@ -1723,8 +1746,8 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                         : 'border-slate-800 bg-[#0b1116] text-slate-400 hover:border-slate-700'
                     }`}
                   >
-                    <div className="font-black text-sm">כן, מבוסס על משחק אמיתי</div>
-                    <div className="text-[11px] mt-1">למשל: תופסת, מחבואים, כדורגל, דמקה</div>
+                    <div className="font-black text-sm">{activeTrack.fields.realWorldYesTitle}</div>
+                    <div className="text-[11px] mt-1">{activeTrack.fields.realWorldYesHint}</div>
                   </button>
                   <button
                     type="button"
@@ -1735,8 +1758,8 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                         : 'border-slate-800 bg-[#0b1116] text-slate-400 hover:border-slate-700'
                     }`}
                   >
-                    <div className="font-black text-sm">לא, המצאה מקורית שלנו</div>
-                    <div className="text-[11px] mt-1">עולם וחוקים שהמצאנו מאפס</div>
+                    <div className="font-black text-sm">{activeTrack.fields.realWorldNoTitle}</div>
+                    <div className="text-[11px] mt-1">{activeTrack.fields.realWorldNoHint}</div>
                   </button>
                 </div>
 
@@ -1747,14 +1770,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                         htmlFor="gen-real-world-game"
                         className="block text-xs font-black text-cyan-300 mb-1"
                       >
-                        איזה משחק מהעולם האמיתי?
+                        {activeTrack.fields.realWorldInputLabel}
                       </label>
                       <input
                         id="gen-real-world-game"
                         type="text"
                         value={wizard.realWorldGame}
                         onChange={(e) => updateField('realWorldGame', e.target.value)}
-                        placeholder="למשל: תופסת / מחבואים / כדורגל / קלאס"
+                        placeholder={activeTrack.fields.realWorldInputPlaceholder}
                         className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-lime-400 text-white text-sm outline-none"
                       />
                     </div>
@@ -1763,21 +1786,21 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                         htmlFor="gen-digital-twist"
                         className="block text-xs font-black text-cyan-300 mb-1"
                       >
-                        איזה שדרוג דיגיטלי הוספתם לו?
+                        {activeTrack.fields.twistInputLabel}
                       </label>
                       <input
                         id="gen-digital-twist"
                         type="text"
                         value={wizard.digitalTwist}
                         onChange={(e) => updateField('digitalTwist', e.target.value)}
-                        placeholder="למשל: כוח-על להיעלמות ל-3 שניות, שערים זזים ובונוסים"
+                        placeholder={activeTrack.fields.twistInputPlaceholder}
                         className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-lime-400 text-white text-sm outline-none"
                       />
                     </div>
                   </div>
                 ) : (
                   <div className="p-3.5 rounded-2xl bg-[#0b1116] border border-slate-800 text-xs text-slate-300">
-                    מעולה! המשחק ייבנה כרעיון מקורי ומיוחד שהמצאתם בעצמכם.
+                    {activeTrack.fields.originalConfirmedText}
                   </div>
                 )}
               </div>
@@ -1795,8 +1818,8 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                         : 'border-slate-800 bg-[#0b1116] text-slate-400 hover:border-slate-700'
                     }`}
                   >
-                    <div className="text-lg font-black text-lime-300">2D דו-ממד</div>
-                    <div className="text-xs mt-1">מסך שטוח וקלאסי (כמו מריו או פק-מן)</div>
+                    <div className="text-lg font-black text-lime-300">{activeTrack.fields.dim2dTitle}</div>
+                    <div className="text-xs mt-1">{activeTrack.fields.dim2dDesc}</div>
                   </button>
                   <button
                     type="button"
@@ -1807,14 +1830,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                         : 'border-slate-800 bg-[#0b1116] text-slate-400 hover:border-slate-700'
                     }`}
                   >
-                    <div className="text-lg font-black text-pink-400">3D תלת-ממד</div>
-                    <div className="text-xs mt-1">עולם עם עומק ומרחב (כמו מיינקראפט או רובלוקס)</div>
+                    <div className="text-lg font-black text-pink-400">{activeTrack.fields.dim3dTitle}</div>
+                    <div className="text-xs mt-1">{activeTrack.fields.dim3dDesc}</div>
                   </button>
                 </div>
 
                 <div>
                   <span className="block text-xs font-black text-cyan-300 mb-1.5">
-                    מאיזו זווית רואים את המשחק?
+                    {activeTrack.fields.cameraQuestionLabel}
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {CAMERA_VIEWS.map((view) => (
@@ -1828,7 +1851,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                             : 'border-slate-800 bg-[#0b1116] text-slate-300 hover:border-slate-700'
                         }`}
                       >
-                        {view}
+                        {activeTrack.fields.cameraOptions[view]}
                       </button>
                     ))}
                   </div>
@@ -1843,14 +1866,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-win-condition"
                     className="block text-xs font-black text-lime-300 mb-1"
                   >
-                    איך מנצחים במשחק?
+                    {activeTrack.fields.winLabel}
                   </label>
                   <input
                     id="gen-win-condition"
                     type="text"
                     value={wizard.winCondition}
                     onChange={(e) => updateField('winCondition', e.target.value)}
-                    placeholder="למשל: אוספים 15 כוכבים או מגיעים לדגל בסוף השלב"
+                    placeholder={activeTrack.fields.winPlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-lime-400 text-white text-sm outline-none"
                   />
                 </div>
@@ -1859,14 +1882,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-conflict-obstacle"
                     className="block text-xs font-black text-pink-400 mb-1"
                   >
-                    מהו הקונפליקט (האויב, המכשול או הזמן)?
+                    {activeTrack.fields.conflictLabel}
                   </label>
                   <input
                     id="gen-conflict-obstacle"
                     type="text"
                     value={wizard.conflictObstacle}
                     onChange={(e) => updateField('conflictObstacle', e.target.value)}
-                    placeholder="למשל: רובוטים שרודפים אחרי השחקן, בורות לבה וטיימר של 60 שניות"
+                    placeholder={activeTrack.fields.conflictPlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-pink-400 text-white text-sm outline-none"
                   />
                 </div>
@@ -1875,14 +1898,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-lose-condition"
                     className="block text-xs font-black text-amber-300 mb-1"
                   >
-                    מתי נפסלים?
+                    {activeTrack.fields.loseLabel}
                   </label>
                   <input
                     id="gen-lose-condition"
                     type="text"
                     value={wizard.loseCondition}
                     onChange={(e) => updateField('loseCondition', e.target.value)}
-                    placeholder="למשל: כשנגמרים כל 3 הלבבות או כשהזמן מגיע לאפס"
+                    placeholder={activeTrack.fields.losePlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-amber-300 text-white text-sm outline-none"
                   />
                 </div>
@@ -1896,7 +1919,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-easy-level"
                     className="block text-xs font-black text-lime-300 mb-1"
                   >
-                    רמה קלה
+                    {activeTrack.fields.easyLabel}
                   </label>
                   <input
                     id="gen-easy-level"
@@ -1911,7 +1934,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-medium-level"
                     className="block text-xs font-black text-amber-300 mb-1"
                   >
-                    רמה בינונית
+                    {activeTrack.fields.mediumLabel}
                   </label>
                   <input
                     id="gen-medium-level"
@@ -1926,7 +1949,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-hard-level"
                     className="block text-xs font-black text-pink-400 mb-1"
                   >
-                    רמה קשה
+                    {activeTrack.fields.hardLabel}
                   </label>
                   <input
                     id="gen-hard-level"
@@ -1943,7 +1966,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               <div className="space-y-4">
                 <div>
                   <span className="block text-xs font-black text-cyan-300 mb-1.5">
-                    סגנון חזותי
+                    {activeTrack.fields.artStyleLabel}
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {ART_STYLES.map((style) => (
@@ -1967,14 +1990,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-character-bg"
                     className="block text-xs font-black text-cyan-300 mb-1.5"
                   >
-                    איך נראית הדמות הראשית ומה רואים ברקע?
+                    {activeTrack.fields.characterBgLabel}
                   </label>
                   <textarea
                     id="gen-character-bg"
                     rows={3}
                     value={wizard.characterAndBg}
                     onChange={(e) => updateField('characterAndBg', e.target.value)}
-                    placeholder="למשל: הדמות היא רובוט כחול עם גלימה צהובה, והרקע הוא עיר עתידנית בלילה עם כוכבים."
+                    placeholder={activeTrack.fields.characterBgPlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-lime-400 text-white text-sm outline-none"
                   />
                 </div>
@@ -1988,14 +2011,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     htmlFor="gen-controls"
                     className="block text-xs font-black text-cyan-300 mb-1"
                   >
-                    מקשי השליטה במשחק
+                    {activeTrack.fields.controlsLabel}
                   </label>
                   <input
                     id="gen-controls"
                     type="text"
                     value={wizard.controls}
                     onChange={(e) => updateField('controls', e.target.value)}
-                    placeholder="למשל: חצים ימינה/שמאלה לתזוזה, רווח לקפיצה"
+                    placeholder={activeTrack.fields.controlsPlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-cyan-400 text-white text-sm outline-none"
                   />
                 </div>
@@ -2005,7 +2028,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                       htmlFor="gen-tutorial-text"
                       className="text-xs font-black text-lime-300"
                     >
-                      טקסט למסך ההדרכה (Tutorial)
+                      {activeTrack.fields.tutorialLabel}
                     </label>
                     <button
                       type="button"
@@ -2013,7 +2036,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-lime-400/20 hover:bg-lime-400/30 text-lime-300 text-[11px] font-black cursor-pointer"
                     >
                       <Wand2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>נסח לי הדרכה אוטומטית</span>
+                      <span>{activeTrack.fields.autoTutorialBtnLabel}</span>
                     </button>
                   </div>
                   <textarea
@@ -2021,7 +2044,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     rows={3}
                     value={wizard.tutorialText}
                     onChange={(e) => updateField('tutorialText', e.target.value)}
-                    placeholder="כתבו 2 משפטים קצרים שמסבירים לחבר איך לשחק..."
+                    placeholder={activeTrack.fields.tutorialPlaceholder}
                     className="w-full p-3 rounded-2xl bg-[#0b1116] border border-slate-700 focus:border-lime-400 text-white text-sm outline-none"
                   />
                 </div>
@@ -2063,9 +2086,8 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
             <div className="rounded-2xl bg-slate-900 border-2 border-cyan-400/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs sm:text-sm text-slate-200">
                 <strong className="text-cyan-300 font-black">
-                  סיימתם לבנות והטמעתם ב-Google Sites?
-                </strong>{' '}
-                הגישו את המשחק לפורטל בית הספר!
+                  {activeTrack.fields.finishSubmitHint}
+                </strong>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
@@ -2074,7 +2096,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs font-black cursor-pointer"
                 >
                   <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>הגשת משחק לפורטל</span>
+                  <span>{activeTrack.fields.finishSubmitBtn}</span>
                 </button>
                 <button
                   type="button"
@@ -2088,38 +2110,38 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
           )}
         </section>
 
-        {/* עמודה שמאלית: סימולטור מסכים חי + תיבת הפרומפט */}
+        {/* עמודה שמאלית: תצוגה מקדימה מותאמת + תיבת הפרומפט */}
         <aside
           className={`lg:col-span-5 space-y-4 ${
             mobilePane === 'preview' ? 'block' : 'hidden lg:block'
           }`}
         >
-          {/* כרטיס 1: סימולטור מסכים חי */}
+          {/* כרטיס 1: סימולטור מותאם לסוג היצירה */}
           <div className="bg-[#101b22] border-2 border-cyan-400 rounded-3xl p-4 sm:p-5 shadow-[0_0_22px_rgba(34,211,238,0.14)]">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-black text-cyan-300 flex items-center gap-2">
-                  <Gamepad2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>תצוגה מקדימה של מסכי המשחק</span>
+                  {renderTrackIcon(activeTrack.id, 'w-4 h-4 shrink-0')}
+                  <span>{activeTrack.simulatorTitle}</span>
                 </h3>
                 <GuideInfoButton
                   sectionId="generator-simulator"
                   onOpenGuide={onOpenGuide}
                   variant="neon"
-                  label="הסבר על סימולטור מסכי המשחק"
+                  label="הסבר על התצוגה המקדימה המותאמת"
                 />
               </div>
 
               <div
                 role="tablist"
-                aria-label="לשוניות סימולטור מסכי המשחק"
+                aria-label={`לשוניות תצוגה מקדימה עבור ${activeTrack.title}`}
                 className="flex bg-[#0b1116] p-1 rounded-xl border border-slate-800 text-[11px] font-extrabold"
               >
                 {(
                   [
-                    { id: 'menu', label: 'תפריט' },
-                    { id: 'tutorial', label: 'הדרכה' },
-                    { id: 'pause', label: 'השהיה' },
+                    { id: 'menu', label: activeTrack.simulatorTabs.menu },
+                    { id: 'tutorial', label: activeTrack.simulatorTabs.tutorial },
+                    { id: 'pause', label: activeTrack.simulatorTabs.pause },
                   ] as Array<{ id: GameSimulatorTab; label: string }>
                 ).map((tab) => (
                   <button
@@ -2140,83 +2162,399 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             </div>
 
-            <div className="rounded-2xl border-2 border-slate-700 bg-[#0b1116] p-4 min-h-[210px] flex flex-col justify-between relative overflow-hidden">
-              {wizard.simulatorTab === 'menu' && (
+            <div className="rounded-2xl border-2 border-slate-700 bg-[#0b1116] p-4 min-h-[215px] flex flex-col justify-between relative overflow-hidden">
+              {activeTrack.id === 'game' ? (
                 <>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-bold">
-                      {wizard.dimension} · {wizard.cameraView}
-                    </span>
-                    <span>{wizard.artStyle}</span>
-                  </div>
-                  <div className="text-center my-3 space-y-2">
-                    <div className="text-xl sm:text-2xl font-black text-lime-300">
-                      {simGameTitle}
-                    </div>
-                    <div className="flex justify-center gap-1.5 text-[11px] font-bold text-slate-300">
-                      <span>קל</span>
-                      <span aria-hidden="true">·</span>
-                      <span>בינוני</span>
-                      <span aria-hidden="true">·</span>
-                      <span>קשה</span>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="py-2 rounded-xl bg-lime-400 text-slate-950 text-center font-black text-xs inline-flex items-center justify-center gap-1">
-                      <Play className="w-3 h-3 fill-slate-950" aria-hidden="true" />
-                      <span>התחל משחק</span>
-                    </div>
-                    <div className="py-2 rounded-xl bg-slate-800 text-white text-center font-bold text-xs inline-flex items-center justify-center gap-1">
-                      <BookOpen className="w-3 h-3" aria-hidden="true" />
-                      <span>איך משחקים?</span>
-                    </div>
-                  </div>
-                </>
-              )}
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-bold">
+                          {wizard.dimension} · {wizard.cameraView}
+                        </span>
+                        <span>{wizard.artStyle}</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl sm:text-2xl font-black text-lime-300">
+                          {simGameTitle}
+                        </div>
+                        <div className="flex justify-center gap-1.5 text-[11px] font-bold text-slate-300">
+                          <span>קל</span>
+                          <span aria-hidden="true">·</span>
+                          <span>בינוני</span>
+                          <span aria-hidden="true">·</span>
+                          <span>קשה</span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="py-2 rounded-xl bg-lime-400 text-slate-950 text-center font-black text-xs inline-flex items-center justify-center gap-1">
+                          <Play className="w-3 h-3 fill-slate-950" aria-hidden="true" />
+                          <span>התחל משחק</span>
+                        </div>
+                        <div className="py-2 rounded-xl bg-slate-800 text-white text-center font-bold text-xs inline-flex items-center justify-center gap-1">
+                          <BookOpen className="w-3 h-3" aria-hidden="true" />
+                          <span>איך משחקים?</span>
+                        </div>
+                      </div>
+                    </>
+                  )}
 
-              {wizard.simulatorTab === 'tutorial' && (
-                <>
-                  <div className="text-xs font-black text-cyan-300 inline-flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>הדרכה למשחק: {simGameTitle}</span>
-                  </div>
-                  <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 text-xs text-slate-200 leading-relaxed">
-                    <p>
-                      {wizard.tutorialText.trim() ||
-                        `שולטים בדמות בעזרת ${wizard.controls || 'מקשי החצים'} כדי לנצח!`}
-                    </p>
-                    <div className="mt-2 pt-2 border-t border-slate-800 text-[11px] text-amber-300 font-bold">
-                      מקשים: {wizard.controls || 'מקשי החצים'}
-                    </div>
-                  </div>
-                  <div className="py-2 rounded-xl bg-cyan-400 text-slate-950 text-center font-black text-xs">
-                    הבנתי, בואו נשחק!
-                  </div>
-                </>
-              )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="text-xs font-black text-cyan-300 inline-flex items-center gap-1.5">
+                        <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>הדרכה למשחק: {simGameTitle}</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 text-xs text-slate-200 leading-relaxed">
+                        <p>
+                          {wizard.tutorialText.trim() ||
+                            `שולטים בדמות בעזרת ${wizard.controls || 'מקשי החצים'} כדי לנצח!`}
+                        </p>
+                        <div className="mt-2 pt-2 border-t border-slate-800 text-[11px] text-amber-300 font-bold">
+                          מקשים: {wizard.controls || 'מקשי החצים'}
+                        </div>
+                      </div>
+                      <div className="py-2 rounded-xl bg-cyan-400 text-slate-950 text-center font-black text-xs">
+                        הבנתי, בואו נשחק!
+                      </div>
+                    </>
+                  )}
 
-              {wizard.simulatorTab === 'pause' && (
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="flex items-center justify-between text-xs font-black">
+                        <span className="text-lime-300 tabular-nums">ניקוד: 120</span>
+                        <span className="text-pink-400" aria-label="3 לבבות חיים">
+                          ♥♥♥
+                        </span>
+                      </div>
+                      <div className="my-2 p-3 rounded-2xl bg-[#101b22]/95 border-2 border-amber-400 text-center space-y-2">
+                        <div className="text-sm font-black text-amber-300 inline-flex items-center justify-center gap-1.5">
+                          <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>המשחק מושהה</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 text-[11px] font-black">
+                          <div className="py-1.5 rounded-lg bg-lime-400 text-slate-950">המשך</div>
+                          <div className="py-1.5 rounded-lg bg-cyan-400 text-slate-950">התחל מחדש</div>
+                          <div className="py-1.5 rounded-lg bg-slate-800 text-white">תפריט</div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        לחיצה על Esc או P עוצרת וממשיכה את המשחק
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'presentation' ? (
                 <>
-                  <div className="flex items-center justify-between text-xs font-black">
-                    <span className="text-lime-300 tabular-nums">ניקוד: 120</span>
-                    <span className="text-pink-400" aria-label="3 לבבות חיים">
-                      ♥♥♥
-                    </span>
-                  </div>
-                  <div className="my-2 p-3 rounded-2xl bg-[#101b22]/95 border-2 border-amber-400 text-center space-y-2">
-                    <div className="text-sm font-black text-amber-300 inline-flex items-center justify-center gap-1.5">
-                      <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>המשחק מושהה</span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5 text-[11px] font-black">
-                      <div className="py-1.5 rounded-lg bg-lime-400 text-slate-950">המשך</div>
-                      <div className="py-1.5 rounded-lg bg-cyan-400 text-slate-950">התחל מחדש</div>
-                      <div className="py-1.5 rounded-lg bg-slate-800 text-white">תפריט</div>
-                    </div>
-                  </div>
-                  <div className="text-[10px] text-center text-slate-400">
-                    לחיצה על Esc או P עוצרת וממשיכה את המשחק
-                  </div>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span className="text-cyan-300 font-bold">
+                          {wizard.presentationFocus === 'hobby' ? 'מצגת תחביב אישי' : 'מצגת נושא חקר'}
+                        </span>
+                        <span>{wizard.artStyle}</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-cyan-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'מצגת אינטראקטיבית עם שקופיות לחיצות ושאלת סיכום'}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs font-black">
+                        <div className="py-2 rounded-xl bg-cyan-400 text-slate-950 text-center">
+                          התחל מצגת ←
+                        </div>
+                        <div className="py-2 rounded-xl bg-slate-800 text-slate-200 text-center">
+                          תוכן הפרקים
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-cyan-300 font-bold">
+                        <span>שקופית 2 מתוך 5</span>
+                        <span>{wizard.dimension}</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-2 text-xs">
+                        <div className="font-black text-lime-300">
+                          שאלת מפתח: {wizard.conflictObstacle.trim() || 'מה גילינו בנושא?'}
+                        </div>
+                        <p className="text-slate-200 leading-relaxed line-clamp-3">
+                          {wizard.mediumLevel.trim() || wizard.easyLevel}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+                        <span className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300">הקודם</span>
+                        <span className="px-3 py-1.5 rounded-lg bg-lime-400 text-slate-950">השקופית הבאה</span>
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-amber-300">שאלת בדיקה לקהל בסיום</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-amber-400/50 text-xs text-slate-200 space-y-2">
+                        <p>{wizard.winCondition.trim() || 'בדקו מה למדתם מהמצגת!'}</p>
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
+                          <div className="py-1.5 px-2 rounded-lg bg-emerald-400/20 text-emerald-200 text-center">תשובה א׳</div>
+                          <div className="py-1.5 px-2 rounded-lg bg-slate-800 text-slate-300 text-center">תשובה ב׳</div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        ניווט: {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'story' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-pink-300 font-bold">
+                        <span>סיפור אינטראקטיבי</span>
+                        <span>{wizard.artStyle}</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-pink-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.tutorialText.trim() || wizard.gameSummary.trim() || 'ספר שבו כל בחירה משנה את המשך העלילה'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-pink-400 text-slate-950 text-center font-black text-xs">
+                        פתח את הספר והתחל לקרוא
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="text-xs font-black text-pink-300">צומת עלילה · פרק 2</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 text-xs text-slate-200">
+                        <p className="line-clamp-3">
+                          {wizard.conflictObstacle.trim() || 'מולכם נפתחות שתי דלתות מסתוריות. לאן תפנו עכשיו?'}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[11px] font-black">
+                        <div className="py-2 px-2 rounded-xl bg-lime-400 text-slate-950 text-center">בחירה א׳</div>
+                        <div className="py-2 px-2 rounded-xl bg-cyan-400 text-slate-950 text-center">בחירה ב׳</div>
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-cyan-300">מפת מסלולים וסופים</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>1. {wizard.easyLevel}</div>
+                        <div>2. {wizard.mediumLevel}</div>
+                        <div>3. {wizard.hardLevel}</div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        כפתור &quot;חזור צעד&quot; זמין בכל צומת
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'quiz' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-amber-300 font-bold">
+                        <span>חידון טריוויה</span>
+                        <span>3 רמות</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-amber-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.tutorialText.trim() || wizard.gameSummary.trim() || 'שאלות רב-ברירה, גלגל הצלה והסבר קצר אחרי כל תשובה'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-amber-400 text-slate-950 text-center font-black text-xs">
+                        התחל חידון
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-amber-300">שאלה 3 מתוך 10</span>
+                        <span className="text-cyan-300">50-50 זמין</span>
+                      </div>
+                      <div className="my-2 p-2.5 rounded-xl bg-[#101b22] border border-slate-800 text-xs text-white font-bold">
+                        {wizard.conflictObstacle.trim() || 'מה התשובה הנכונה לשאלת האתגר?'}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px] font-black">
+                        <div className="py-1.5 rounded-lg bg-lime-400/20 border border-lime-400/50 text-lime-200 text-center">א׳</div>
+                        <div className="py-1.5 rounded-lg bg-slate-800 text-slate-200 text-center">ב׳</div>
+                        <div className="py-1.5 rounded-lg bg-slate-800 text-slate-200 text-center">ג׳</div>
+                        <div className="py-1.5 rounded-lg bg-slate-800 text-slate-200 text-center">ד׳</div>
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-lime-300">סיכום מדליה והישג</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-lime-400/40 text-center space-y-1.5">
+                        <div className="text-lg font-black text-amber-300">920 נקודות</div>
+                        <div className="text-xs text-slate-200">
+                          {wizard.winCondition.trim() || 'כל הכבוד! השלמתם את כל שאלות החידון'}
+                        </div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-cyan-400 text-slate-950 text-center font-black text-xs">
+                        שחקו שוב לשיא חדש
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'poster' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-emerald-300 font-bold">
+                        <span>כרזה ואינפוגרפיקה</span>
+                        <span>{wizard.artStyle}</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-emerald-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'לוח חזותי עם נקודות מידע לחיצות'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-emerald-400 text-slate-950 text-center font-black text-xs">
+                        חקור את מוקדי הכרזה
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="text-xs font-black text-emerald-300">מוקדים לחיצים על התרשים</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-2 text-xs">
+                        <div className="flex justify-around font-black text-[11px]">
+                          <span className="px-2 py-1 rounded bg-emerald-400 text-slate-950">1</span>
+                          <span className="px-2 py-1 rounded bg-cyan-400 text-slate-950">2</span>
+                          <span className="px-2 py-1 rounded bg-amber-400 text-slate-950">3</span>
+                        </div>
+                        <p className="text-slate-200 line-clamp-2">
+                          {wizard.characterAndBg.trim() || 'לחיצה על כל מספר פותחת כרטיס הסבר נקי'}
+                        </p>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-cyan-300">נתונים ושכבות חקר</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>• {wizard.conflictObstacle.trim() || 'הידעת? עובדת שיא מרתקת'}</div>
+                        <div>• {wizard.loseCondition.trim() || 'בדיקת הבנה מסכמת'}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-emerald-400 text-slate-950 text-center font-black text-xs">
+                        בדוק את עצמך
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'escape-room' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-violet-300 font-bold">
+                        <span>חדר בריחה דיגיטלי</span>
+                        <span>4 מנעולים</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-violet-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'מצאו רמזים חבויים ופתחו את המנעולים בזמן'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-violet-400 text-slate-950 text-center font-black text-xs">
+                        היכנס לחדר והפעל טיימר
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-violet-300">מנעול קוד #2</span>
+                        <span className="text-amber-300 tabular-nums">08:45</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-violet-400/40 text-xs text-slate-200 space-y-2">
+                        <p className="line-clamp-2">
+                          {wizard.conflictObstacle.trim() || 'הקישו את קוד 4 הספרות שנמצא על הלוח'}
+                        </p>
+                        <div className="flex justify-center gap-2 font-mono font-black text-sm text-lime-300" dir="ltr">
+                          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700">4</span>
+                          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700">2</span>
+                          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700">?</span>
+                          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700">?</span>
+                        </div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-lime-400 text-slate-950 text-center font-black text-xs">
+                        פתח מנעול
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-amber-300">תיבת רמזים חכמה</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-amber-400/50 text-xs text-slate-200">
+                        {wizard.tutorialText.trim() || 'בדקו את השולחן, המגירה והשעון על הקיר.'}
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        שליטה: {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-sky-300 font-bold">
+                        <span>מיני-מוזיאון / יומן מסע</span>
+                        <span>3 אולמות</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-sky-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'גלריה וירטואלית עם מוצגים לחיצים וציר זמן'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-sky-400 text-slate-950 text-center font-black text-xs">
+                        התחל סיור בתערוכה
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="text-xs font-black text-sky-300">לוחית אוצרות · מוצג 2</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-sky-400/40 text-xs text-slate-200 space-y-1.5">
+                        <div className="font-black text-lime-300">
+                          {wizard.conflictObstacle.trim() || 'הסיפור שמאחורי המוצג'}
+                        </div>
+                        <p className="line-clamp-2 text-slate-300">
+                          {wizard.characterAndBg.trim() || 'מסגרת תצוגה מוארת עם כרטיס מידע מפורט'}
+                        </p>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-sky-300">מסלול האולמות וציר הזמן</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>אולם 1: {wizard.easyLevel}</div>
+                        <div>אולם 2: {wizard.mediumLevel}</div>
+                        <div>אולם 3: {wizard.hardLevel}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-sky-400 text-slate-950 text-center font-black text-xs">
+                        פינת משאל מבקרים
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -2323,12 +2661,13 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 className="w-full min-h-10 py-2 px-3 rounded-xl bg-[#0b1116] hover:bg-slate-800 text-cyan-300 border border-slate-700 hover:border-cyan-400 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <MoreHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>עוד פעולות: הורדה, טעינה ל-7 השלבים ובניית המשחק</span>
+                <span>עוד פעולות: הורדה, טעינה ל-7 השלבים ובניית התוצר</span>
               </button>
             </div>
           </div>
         </aside>
-      </div>
+        </div>
+      )}
 
       {/* ===================================================================== */}
       {/* חלון התחברות בחזית מעל חלון הדפדפן וכל החלונות הפתוחים (z-[100])      */}
@@ -2558,9 +2897,26 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               >
                 <Sparkles className="w-5 h-5 text-lime-300 shrink-0" aria-hidden="true" />
                 <div>
-                  <div className="text-sm font-black text-lime-300">מלא דוגמה: תופסת בחלל</div>
+                  <div className="text-sm font-black text-lime-300">{activeTrack.demoLabel}</div>
                   <div className="text-xs text-slate-300">
                     ממלא אוטומטית את כל 7 השלבים בדוגמה מוכנה ללמידה
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWizardToolsOpen(false);
+                  setShowPreMenu(true);
+                }}
+                className="w-full p-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-right flex items-center gap-3 cursor-pointer"
+              >
+                <Layers className="w-5 h-5 text-pink-300 shrink-0" aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-black text-white">החלף סוג יצירה במחולל קסם</div>
+                  <div className="text-xs text-slate-400">
+                    מעבר בין משחק, מצגת נושא, סיפור, חידון, כרזה, חדר בריחה או מיני-מוזיאון
                   </div>
                 </div>
               </button>
@@ -2591,7 +2947,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 <div>
                   <div className="text-sm font-black text-white">מעבר לדף האתרים והמשחקים</div>
                   <div className="text-xs text-slate-400">
-                    צפייה במשחקים ובאתרים שיצרו תלמידי בית הספר
+                    צפייה בתוצרים ובאתרים שיצרו תלמידי בית הספר
                   </div>
                 </div>
               </button>
@@ -2616,7 +2972,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
           <div className="bg-[#101b22] border-2 border-lime-400 rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <h3 id="export-actions-modal-title" className="text-lg font-black text-lime-300">
-                פעולות, ייצוא ובניית המשחק
+                פעולות, ייצוא ובניית התוצר
               </h3>
               <button
                 type="button"
@@ -2644,7 +3000,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               <button
                 type="button"
                 onClick={() =>
-                  loadTextIntoSevenSteps(effectivePromptText, wizard.gameName)
+                  loadTextIntoSevenSteps(effectivePromptText, wizard.gameName, {
+                    explicitType: wizard.creationType,
+                  })
                 }
                 className="w-full min-h-11 px-4 py-2.5 rounded-2xl bg-[#0b1116] hover:bg-slate-800 text-amber-300 border border-amber-400/60 font-black text-sm flex items-center justify-between cursor-pointer"
               >
@@ -2672,7 +3030,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 rel="noopener noreferrer"
                 className="w-full min-h-11 px-4 py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-sm flex items-center justify-between"
               >
-                <span>פתיחת כלי בניית המשחקים של בית הספר</span>
+                <span>פתיחת כלי היצירה של בית הספר</span>
                 <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
               </a>
 
@@ -2684,7 +3042,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 }}
                 className="w-full min-h-11 px-4 py-2.5 rounded-2xl bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-sm flex items-center justify-between cursor-pointer"
               >
-                <span>הגשת משחק מוכן לפורטל חנה סנש</span>
+                <span>{activeTrack.fields.finishSubmitBtn}</span>
                 <PlusCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               </button>
             </div>
@@ -2716,7 +3074,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                   <span>כל הכבוד! הפרומפט שלכם מוכן</span>
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                  בחרו איך תרצו להמשיך עם המשחק &quot;{simGameTitle}&quot;:
+                  בחרו איך תרצו להמשיך עם {activeTrack.nounDefinite} &quot;{simGameTitle}&quot;:
                 </p>
               </div>
               <button
@@ -2780,7 +3138,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               rel="noopener noreferrer"
               className="w-full min-h-11 px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2"
             >
-              <span>פתח את כלי בניית המשחקים של בית הספר</span>
+              <span>פתח את כלי היצירה של בית הספר</span>
               <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
             </a>
           </div>
@@ -3337,6 +3695,15 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                                 {title}
                               </div>
                               <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2">
+                                <span className="text-cyan-300 font-bold">
+                                  סוג:{' '}
+                                  {
+                                    getCreationTrackConfig(
+                                      item.creationType || item.wizardState?.creationType
+                                    ).shortLabel
+                                  }
+                                </span>
+                                <span aria-hidden="true">·</span>
                                 <span>יוצר/ת: {item.creatorFirstName}</span>
                                 <span aria-hidden="true">·</span>
                                 <span>כיתה {item.className}</span>
@@ -3647,6 +4014,15 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                             </span>
                           </div>
                           <div className="text-xs text-slate-300">
+                            <span className="text-cyan-300 font-bold">
+                              סוג:{' '}
+                              {
+                                getCreationTrackConfig(
+                                  item.creationType || item.wizardState?.creationType
+                                ).shortLabel
+                              }
+                            </span>
+                            {' · '}
                             {item.creatorFirstName} (כיתה {item.className})
                             {item.ownerEmail && (
                               <span className="text-slate-400 font-mono ms-2" dir="ltr">

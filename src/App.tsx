@@ -288,7 +288,7 @@ export default function App() {
                 activePage === 'generator' ? 'text-amber-300 underline underline-offset-4' : ''
               }`}
             >
-              מחולל משחקים
+              מחולל קסם
             </button>
             <button
               type="button"
@@ -381,7 +381,7 @@ export default function App() {
                 }`}
               >
                 <Gamepad2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>מחולל משחקים</span>
+                <span>מחולל קסם</span>
               </button>
               <button
                 type="button"
@@ -503,7 +503,7 @@ export default function App() {
                         className="min-h-11 inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl border-2 border-white bg-amber-400 text-slate-950 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#06b6d4] hover:bg-amber-300 transition-all cursor-pointer"
                       >
                         <Gamepad2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>מחולל משחקים</span>
+                        <span>מחולל קסם</span>
                       </button>
                     </div>
                   </div>
@@ -778,6 +778,16 @@ export default function App() {
             <p className="text-slate-400 text-xs mt-1">
               אתרי Google Sites ומשחקי תלמידים (המשחקים גם הם אתרים) · צפייה ציבורית פתוחה לכולם
             </p>
+            <p className="text-slate-300 text-xs mt-1.5">
+              נבנה על-ידי זוהר רבינוביץ במסגרת חקר מישחוק של תהליכי למידה.{' '}
+              <a
+                href="mailto:zoharrb@gmail.com"
+                dir="ltr"
+                className="text-cyan-300 hover:text-lime-300 underline underline-offset-2 font-semibold"
+              >
+                zoharrb@gmail.com
+              </a>
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-xs text-slate-400">
             <button
@@ -799,7 +809,7 @@ export default function App() {
               onClick={() => navigateTo('generator')}
               className="hover:text-amber-300 transition-colors cursor-pointer"
             >
-              מחולל משחקים
+              מחולל קסם
             </button>
             <button
               type="button"

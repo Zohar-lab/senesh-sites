@@ -18,13 +18,15 @@ import { DEMO_SITES } from '../data/mockSites';
 import {
   AuthorizedEditor,
   GamePromptWizardState,
+  MagicCreationType,
+  PresentationFocus,
   PromptProductionStatus,
+  SavedGamePromptItem,
   SiteFeedback,
   SiteStatus,
   SiteTag,
   StudentSiteItem,
 } from '../types/portal';
-import { SavedGamePromptItem } from '../types/portal';
 import {
   inspectGoogleSiteUrl,
   normalizeHttpUrl,
@@ -699,6 +701,28 @@ export async function removeEditorFromFirestore(editorEmail: string): Promise<vo
 // ספריית הפרומפטים של התלמידים (/game_prompts)
 // =====================================================================
 
+const VALID_CREATION_TYPES: MagicCreationType[] = [
+  'game',
+  'presentation',
+  'story',
+  'quiz',
+  'poster',
+  'escape-room',
+  'museum',
+];
+
+function normalizeCreationType(raw?: unknown): MagicCreationType {
+  if (typeof raw === 'string' && VALID_CREATION_TYPES.includes(raw as MagicCreationType)) {
+    return raw as MagicCreationType;
+  }
+  return 'game';
+}
+
+function normalizePresentationFocus(raw?: unknown): PresentationFocus | undefined {
+  if (raw === 'hobby' || raw === 'research') return raw;
+  return undefined;
+}
+
 function sanitizeWizardStateForFirestore(
   raw?: Partial<GamePromptWizardState>
 ): GamePromptWizardState | undefined {
@@ -707,6 +731,11 @@ function sanitizeWizardStateForFirestore(
   const stepNum = Number(raw.currentStep);
   const currentStep =
     Number.isFinite(stepNum) && stepNum >= 1 && stepNum <= 7 ? Math.round(stepNum) : 1;
+
+  const creationType = normalizeCreationType(raw.creationType);
+  const presentationFocus =
+    normalizePresentationFocus(raw.presentationFocus) ||
+    (creationType === 'presentation' ? 'research' : undefined);
 
   const simulatorTab =
     raw.simulatorTab === 'tutorial' || raw.simulatorTab === 'pause' ? raw.simulatorTab : 'menu';
@@ -723,7 +752,8 @@ function sanitizeWizardStateForFirestore(
       ? raw.artStyle
       : 'מצויר וצבעוני';
 
-  return {
+  const sanitized: GamePromptWizardState = {
+    creationType,
     currentStep,
     simulatorTab,
     gameName: String(raw.gameName || '').slice(0, 140),
@@ -744,9 +774,16 @@ function sanitizeWizardStateForFirestore(
     controls: String(raw.controls || '').slice(0, 300),
     tutorialText: String(raw.tutorialText || '').slice(0, 800),
   };
+
+  if (presentationFocus) {
+    sanitized.presentationFocus = presentationFocus;
+  }
+
+  return sanitized;
 }
 
 export interface SaveGamePromptInput {
+  creationType?: MagicCreationType;
   promptName: string;
   gameName: string;
   creatorFirstName: string;
@@ -759,6 +796,7 @@ export interface SaveGamePromptInput {
 }
 
 function sanitizeGamePromptPayload(input: SaveGamePromptInput): {
+  creationType: MagicCreationType;
   creatorFirstName: string;
   className: string;
   promptName: string;
@@ -774,10 +812,13 @@ function sanitizeGamePromptPayload(input: SaveGamePromptInput): {
     throw new Error('תוכן הפרומפט אינו יכול להיות ריק.');
   }
 
-  const promptName = (input.promptName || input.gameName || 'פרומפט משחק')
+  const wizardState = sanitizeWizardStateForFirestore(input.wizardState);
+  const creationType = normalizeCreationType(input.creationType ?? wizardState?.creationType);
+
+  const promptName = (input.promptName || input.gameName || 'פרומפט יצירה')
     .trim()
     .slice(0, 140);
-  const gameName = (input.gameName || promptName || 'משחק חדש').trim().slice(0, 120);
+  const gameName = (input.gameName || promptName || 'יצירה חדשה').trim().slice(0, 120);
   const creatorFirstName =
     sanitizeStudentDisplayName(input.creatorFirstName || '').slice(0, 35) || 'תלמיד';
   const className = (input.className || 'כללי').trim().slice(0, 20) || 'כללי';
@@ -795,15 +836,16 @@ function sanitizeGamePromptPayload(input: SaveGamePromptInput): {
   }
 
   return {
+    creationType,
     creatorFirstName,
     className,
-    promptName: promptName || 'פרומפט משחק',
-    gameName: gameName || 'משחק חדש',
+    promptName: promptName || 'פרומפט יצירה',
+    gameName: gameName || 'יצירה חדשה',
     promptText,
     productionStatus,
     createdSiteUrl,
     isManualEdited: Boolean(input.isManualEdited),
-    wizardState: sanitizeWizardStateForFirestore(input.wizardState),
+    wizardState,
   };
 }
 
@@ -814,13 +856,19 @@ function docToGamePromptItem(
   const createdAt = timestampToIso(data.createdAt);
   const updatedAt = timestampToIso(data.updatedAt || data.createdAt);
   const status: PromptProductionStatus = data.productionStatus === 'הופק' ? 'הופק' : 'ממתין';
+  const wizardState =
+    data.wizardState && typeof data.wizardState === 'object'
+      ? sanitizeWizardStateForFirestore(data.wizardState as Partial<GamePromptWizardState>)
+      : undefined;
+  const creationType = normalizeCreationType(data.creationType ?? wizardState?.creationType);
 
   return {
     id,
     ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
     ownerEmail: typeof data.ownerEmail === 'string' ? data.ownerEmail : undefined,
+    creationType,
     promptName: typeof data.promptName === 'string' ? data.promptName : 'פרומפט ללא שם',
-    gameName: typeof data.gameName === 'string' ? data.gameName : 'משחק חדש',
+    gameName: typeof data.gameName === 'string' ? data.gameName : 'יצירה חדשה',
     creatorFirstName:
       typeof data.creatorFirstName === 'string' ? data.creatorFirstName : 'תלמיד',
     className: typeof data.className === 'string' ? data.className : 'כללי',
@@ -828,10 +876,7 @@ function docToGamePromptItem(
     productionStatus: status,
     createdSiteUrl: typeof data.createdSiteUrl === 'string' ? data.createdSiteUrl : '',
     isManualEdited: Boolean(data.isManualEdited),
-    wizardState:
-      data.wizardState && typeof data.wizardState === 'object'
-        ? sanitizeWizardStateForFirestore(data.wizardState as Partial<GamePromptWizardState>)
-        : undefined,
+    wizardState,
     createdAt,
     updatedAt,
     storageScope: 'cloud',
@@ -927,6 +972,7 @@ export async function createGamePromptInFirestore(
   const docData: Record<string, unknown> = {
     ownerUid: cleanUid,
     ownerEmail: cleanEmail,
+    creationType: sanitized.creationType,
     creatorFirstName: sanitized.creatorFirstName,
     className: sanitized.className,
     promptName: sanitized.promptName,
@@ -963,6 +1009,7 @@ export async function updateGamePromptInFirestore(
   const path = `game_prompts/${promptId}`;
 
   const updateData: Record<string, unknown> = {
+    creationType: sanitized.creationType,
     creatorFirstName: sanitized.creatorFirstName,
     className: sanitized.className,
     promptName: sanitized.promptName,

@@ -74,7 +74,20 @@ export interface AuthorizedEditor {
 
 export type GameSimulatorTab = 'menu' | 'tutorial' | 'pause';
 
+export type MagicCreationType =
+  | 'game'
+  | 'presentation'
+  | 'story'
+  | 'quiz'
+  | 'poster'
+  | 'escape-room'
+  | 'museum';
+
+export type PresentationFocus = 'hobby' | 'research';
+
 export interface GamePromptWizardState {
+  creationType?: MagicCreationType;
+  presentationFocus?: PresentationFocus;
   currentStep: number;
   simulatorTab: GameSimulatorTab;
   gameName: string;
@@ -102,6 +115,7 @@ export interface SavedGamePromptItem {
   id: string;
   ownerUid?: string;
   ownerEmail?: string;
+  creationType?: MagicCreationType;
   promptName: string;
   gameName: string;
   creatorFirstName: string;

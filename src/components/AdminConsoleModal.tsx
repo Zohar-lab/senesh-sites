@@ -55,6 +55,7 @@ import {
 } from '../services/firestorePortal';
 import { isSuperAdminEmail, SUPER_ADMIN_EMAIL } from '../services/googleAuth';
 import { uploadSiteCoverToStorage } from '../services/sitePreviewStorage';
+import { getCreationTrackConfig } from '../data/magicGeneratorConfig';
 import {
   AuthorizedEditor,
   PromptProductionStatus,
@@ -165,7 +166,11 @@ interface CanvasPendingSiteDraft {
   imageUrl: string;
 }
 
-function deriveDefaultTagsFromPrompt(promptText: string, gameTitle: string): SiteTag[] {
+function deriveDefaultTagsFromPrompt(
+  promptText: string,
+  gameTitle: string,
+  creationType?: SavedGamePromptItem['creationType']
+): SiteTag[] {
   const combined = `${gameTitle} ${promptText}`;
   const detected: SiteTag[] = [];
   if (/מועצת|תלמידים|הנהג|קמפיין/.test(combined)) detected.push('מועצת תלמידים');
@@ -173,8 +178,9 @@ function deriveDefaultTagsFromPrompt(promptText: string, gameTitle: string): Sit
   if (/מחשב|רשת|קוד|תכנות|דיגיטל/.test(combined)) detected.push('מחשבים ורשת');
   if (/מידע|אנציקלופד|מדריך|היסטור/.test(combined)) detected.push('מידע');
   if (/חברה|המלצ|כיתה|קהילה/.test(combined)) detected.push('חברה');
-  if (!detected.includes('משחק תחביב')) {
-    detected.unshift('משחק תחביב');
+  const preferredTag = getCreationTrackConfig(creationType).defaultSiteTag;
+  if (!detected.includes(preferredTag)) {
+    detected.unshift(preferredTag);
   }
   return detected.slice(0, 3);
 }
@@ -197,7 +203,8 @@ function deriveDefaultDescriptionFromPrompt(
       return cleanedLine.slice(0, 260);
     }
   }
-  return `משחק אינטראקטיבי שיצר/ה ${prompt.creatorFirstName} (כיתה ${prompt.className}) מתוך מחולל המשחקים של חנה סנש.`;
+  const track = getCreationTrackConfig(prompt.creationType ?? prompt.wizardState?.creationType);
+  return `${track.title} שיצר/ה ${prompt.creatorFirstName} (כיתה ${prompt.className}) מתוך מחולל קסם של חנה סנש.`;
 }
 
 function formatPromptDateTime(isoString?: string): string {
@@ -1410,13 +1417,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     ).trim();
     const resolvedPromptText = overrides?.promptText ?? prompt.promptText;
 
+    const resolvedType = prompt.creationType ?? prompt.wizardState?.creationType;
     setCanvasSiteModalError(null);
     setPendingCanvasSite({
       sourcePrompt: prompt,
       title: resolvedTitle,
       creatorFirstName: resolvedCreator,
       className: resolvedClass,
-      tags: deriveDefaultTagsFromPrompt(resolvedPromptText, resolvedTitle),
+      tags: deriveDefaultTagsFromPrompt(resolvedPromptText, resolvedTitle, resolvedType),
       description: deriveDefaultDescriptionFromPrompt(prompt, resolvedPromptText),
       siteUrl: resolvedUrl,
       imageUrl: '',
@@ -1517,6 +1525,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
 
     const source = pendingCanvasSite.sourcePrompt;
+    const sourceTrack = getCreationTrackConfig(
+      source.creationType ?? source.wizardState?.creationType
+    );
     setIsWorking(true);
     setCanvasSiteModalError(null);
     setStatusMessage(null);
@@ -1525,14 +1536,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       await createSiteInFirestore({
         title: cleanTitle,
         creators: [cleanCreator],
-        creatorNote: `נוצר מתוך הפרומפט "${source.promptName}" של ${cleanCreator} (כיתה ${cleanClass}) דרך מחולל המשחקים ו-Gemini Canvas.`,
+        creatorNote: `נוצר מתוך הפרומפט "${source.promptName}" של ${cleanCreator} (כיתה ${cleanClass}) דרך מחולל קסם (${sourceTrack.shortLabel}) ו-Gemini Canvas.`,
         grade: cleanClass,
         category: pendingCanvasSite.tags[0],
         tags: pendingCanvasSite.tags,
         isFeatured: false,
         description:
           cleanDescription ||
-          `משחק אינטראקטיבי שיצר/ה ${cleanCreator} (כיתה ${cleanClass}).`,
+          `${sourceTrack.title} שיצר/ה ${cleanCreator} (כיתה ${cleanClass}).`,
         siteUrl: linkCheck.normalizedUrl,
         imageUrl: pendingCanvasSite.imageUrl.trim()
           ? normalizeHttpUrl(pendingCanvasSite.imageUrl)
@@ -2720,6 +2731,15 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
                                     <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                       <span>
+                                        סוג:{' '}
+                                        <strong className="text-indigo-900">
+                                          {getCreationTrackConfig(
+                                            prompt.creationType ?? prompt.wizardState?.creationType
+                                          ).shortLabel}
+                                        </strong>
+                                      </span>
+                                      <span aria-hidden="true">·</span>
+                                      <span>
                                         יוצר: <strong className="text-slate-900">{prompt.creatorFirstName}</strong>
                                       </span>
                                       <span aria-hidden="true">·</span>
@@ -2727,7 +2747,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                       {prompt.gameName.trim() !== prompt.promptName.trim() && (
                                         <>
                                           <span aria-hidden="true">·</span>
-                                          <span>משחק: {prompt.gameName}</span>
+                                          <span>תוצר: {prompt.gameName}</span>
                                         </>
                                       )}
                                       {prompt.ownerEmail && (

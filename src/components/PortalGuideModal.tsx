@@ -460,6 +460,19 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
                 );
               })
             )}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold">
+                נבנה על-ידי זוהר רבינוביץ במסגרת חקר מישחוק של תהליכי למידה.
+              </span>
+              <a
+                href="mailto:zoharrb@gmail.com"
+                dir="ltr"
+                className="font-bold text-blue-700 hover:text-blue-900 underline underline-offset-2"
+              >
+                zoharrb@gmail.com
+              </a>
+            </div>
           </div>
         </div>
       </div>
