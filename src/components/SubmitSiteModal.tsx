@@ -45,7 +45,7 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
   ]);
   const [creatorNote, setCreatorNote] = useState('');
   const [grade, setGrade] = useState("ג'-ד'");
-  const [selectedTags, setSelectedTags] = useState<SiteTag[]>(['חקר']);
+  const [selectedTags, setSelectedTags] = useState<SiteTag[]>(['חקר ומדע']);
   const [siteUrl, setSiteUrl] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [description, setDescription] = useState('');
@@ -100,7 +100,7 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
     setCreatorRows([{ firstName: '', nickname: '' }]);
     setCreatorNote('');
     setGrade("ג'-ד'");
-    setSelectedTags(['חקר']);
+    setSelectedTags(['חקר ומדע']);
     setSiteUrl('');
     setImageUrl('');
     setDescription('');

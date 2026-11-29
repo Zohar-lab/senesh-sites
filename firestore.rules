@@ -79,8 +79,20 @@ service cloud.firestore {
         && data.status is string && data.status in ['מאושר', 'ממתין', 'נדחה']
         && (!('tags' in data) || (
           data.tags is list
-          && data.tags.size() <= 6
-          && data.tags.hasOnly(['משחק תחביב', 'חקר', 'מידע', 'חברה', 'מועצת תלמידים', 'מחשבים ורשת'])
+          && data.tags.size() <= 11
+          && data.tags.hasOnly([
+            'משחקים',
+            'חדר בריחה',
+            'חידון וטריוויה',
+            'סיפור ויצירה',
+            'מצגת נושא',
+            'כרזה ומידע',
+            'מיני-מוזיאון',
+            'חקר ומדע',
+            'חברה וקהילה',
+            'מועצת תלמידים',
+            'מחשבים ורשת'
+          ])
         ))
         && (!('isFeatured' in data) || data.isFeatured is bool)
         && (!('sheetRowNumber' in data) || (data.sheetRowNumber is number && data.sheetRowNumber >= 2))
@@ -131,12 +143,15 @@ service cloud.firestore {
     function isValidWizardStateMap(ws) {
       return ws is map
         && ws.keys().hasOnly([
+          'creationType', 'presentationFocus',
           'currentStep', 'simulatorTab', 'gameName', 'gameSummary',
           'isRealWorldBased', 'realWorldGame', 'digitalTwist',
           'dimension', 'cameraView', 'winCondition', 'conflictObstacle',
           'loseCondition', 'easyLevel', 'mediumLevel', 'hardLevel',
           'artStyle', 'characterAndBg', 'controls', 'tutorialText'
         ])
+        && (!('creationType' in ws) || (ws.creationType is string && ws.creationType.size() <= 30))
+        && (!('presentationFocus' in ws) || (ws.presentationFocus is string && ws.presentationFocus.size() <= 20))
         && (!('currentStep' in ws) || (ws.currentStep is number && ws.currentStep >= 1 && ws.currentStep <= 7))
         && (!('simulatorTab' in ws) || (ws.simulatorTab is string && ws.simulatorTab.size() <= 20))
         && (!('gameName' in ws) || (ws.gameName is string && ws.gameName.size() <= 140))
@@ -165,10 +180,11 @@ service cloud.firestore {
           'createdSiteUrl', 'isManualEdited', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerUid', 'ownerEmail', 'creatorFirstName', 'className',
+          'ownerUid', 'ownerEmail', 'creationType', 'creatorFirstName', 'className',
           'promptName', 'gameName', 'promptText', 'productionStatus',
           'createdSiteUrl', 'isManualEdited', 'wizardState', 'createdAt', 'updatedAt'
         ])
+        && (!('creationType' in data) || (data.creationType is string && data.creationType.size() <= 30))
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
         && data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 120
         && isSafeDisplayName(data.creatorFirstName)
@@ -318,7 +334,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'creatorFirstName', 'className', 'promptName', 'gameName',
+          'creationType', 'creatorFirstName', 'className', 'promptName', 'gameName',
           'promptText', 'productionStatus', 'createdSiteUrl',
           'isManualEdited', 'wizardState', 'updatedAt'
         ]);

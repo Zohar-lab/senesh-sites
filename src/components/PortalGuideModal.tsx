@@ -5,17 +5,28 @@ import {
   Lightbulb,
   ListTree,
   Search,
-  Sparkles,
   Users,
   X,
 } from 'lucide-react';
 import {
   GUIDE_GROUPS,
-  GuideAudience,
   GuideSectionId,
   PORTAL_GUIDE_SECTIONS,
   PortalGuideSection,
 } from '../data/portalGuide';
+
+type GuideRoleMode = 'student' | 'teacher';
+
+const GUIDE_MODE_STORAGE_KEY = 'senesh_guide_mode_v1';
+
+const getInitialGuideMode = (): GuideRoleMode => {
+  try {
+    const saved = window.localStorage.getItem(GUIDE_MODE_STORAGE_KEY);
+    return saved === 'teacher' ? 'teacher' : 'student';
+  } catch {
+    return 'student';
+  }
+};
 
 interface PortalGuideModalProps {
   isOpen: boolean;
@@ -28,7 +39,7 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
   targetSectionId,
   onClose,
 }) => {
-  const [audience, setAudience] = useState<GuideAudience>('all');
+  const [viewMode, setViewMode] = useState<GuideRoleMode>(getInitialGuideMode);
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedId, setHighlightedId] = useState<GuideSectionId | null>(null);
   const [isMobileIndexOpen, setIsMobileIndexOpen] = useState(false);
@@ -36,13 +47,28 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sectionRefs = useRef<Partial<Record<GuideSectionId, HTMLElement | null>>>({});
 
-  // בכל פתיחה דרך כפתור (i) ייעודי: מאפסים חיפוש אם הסעיף מוסתר, גוללים אליו ומדגישים אותו
+  const persistViewMode = (mode: GuideRoleMode) => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem(GUIDE_MODE_STORAGE_KEY, mode);
+    } catch {
+      // התעלם משגיאות אחסון מקומי בדפדפן פרטי
+    }
+  };
+
+  // בכל פתיחה דרך כפתור (i) ייעודי: מוודאים שהסעיף קיים במצב הנוכחי (אחרת מחליפים למצב המתאים), גוללים ומדגישים
   useEffect(() => {
     if (!isOpen) return;
     setIsMobileIndexOpen(false);
 
     if (targetSectionId) {
-      setAudience('all');
+      const targetSec = PORTAL_GUIDE_SECTIONS.find((s) => s.id === targetSectionId);
+      if (targetSec && !targetSec.audienceTags.includes(viewMode)) {
+        const autoMode: GuideRoleMode = targetSec.audienceTags.includes('teacher')
+          ? 'teacher'
+          : 'student';
+        persistViewMode(autoMode);
+      }
       setSearchQuery('');
       setHighlightedId(targetSectionId);
 
@@ -56,6 +82,7 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
 
     setHighlightedId(null);
     return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, targetSectionId]);
 
   // חסימת Escape בשכבת capture כדי שסגירת המדריך לא תסגור מודאל אחר מתחתיו
@@ -79,34 +106,35 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
     const q = searchQuery.trim().toLowerCase();
 
     return PORTAL_GUIDE_SECTIONS.filter((sec) => {
-      if (audience === 'student' && !sec.audienceTags.includes('student')) {
-        return false;
-      }
-      if (audience === 'teacher' && !sec.audienceTags.includes('teacher')) {
+      if (!sec.audienceTags.includes(viewMode)) {
         return false;
       }
 
       if (!q) return true;
+
+      const roleFields =
+        viewMode === 'student'
+          ? [
+              sec.studentTitle,
+              sec.studentSummary,
+              sec.studentTips.join(' '),
+              (sec.studentExamples || []).map((e) => `${e.title} ${e.body}`).join(' '),
+            ]
+          : [sec.teacherTitle, sec.teacherRationale, sec.teacherClassroomTips.join(' ')];
 
       const haystack = [
         sec.title,
         sec.shortTitle,
         sec.groupLabel,
         sec.keywords.join(' '),
-        sec.studentTitle,
-        sec.studentSummary,
-        sec.studentTips.join(' '),
-        (sec.studentExamples || []).map((e) => `${e.title} ${e.body}`).join(' '),
-        sec.teacherTitle,
-        sec.teacherRationale,
-        sec.teacherClassroomTips.join(' '),
+        ...roleFields,
       ]
         .join(' ')
         .toLowerCase();
 
       return haystack.includes(q);
     });
-  }, [audience, searchQuery]);
+  }, [viewMode, searchQuery]);
 
   const groupedSections = useMemo(() => {
     const map = new Map<string, PortalGuideSection[]>();
@@ -130,6 +158,8 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
     });
   };
 
+  const isTeacherMode = viewMode === 'teacher';
+
   return (
     <div
       className="fixed inset-0 z-[90] flex items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-xs"
@@ -142,24 +172,40 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
       }}
     >
       <div
-        className="w-full max-w-6xl h-[100dvh] sm:h-[90vh] flex flex-col bg-white sm:border-2 border-slate-950 rounded-none sm:rounded-2xl sm:shadow-[8px_8px_0px_#a3e635] overflow-hidden"
+        className={`w-full max-w-6xl h-[100dvh] sm:h-[90vh] flex flex-col bg-white sm:border-2 border-slate-950 rounded-none sm:rounded-2xl overflow-hidden transition-shadow ${
+          isTeacherMode ? 'sm:shadow-[8px_8px_0px_#6366f1]' : 'sm:shadow-[8px_8px_0px_#a3e635]'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* כותרת המדריך המצומצמת */}
-        <div className="flex items-center justify-between gap-3 px-3 sm:px-5 py-2.5 sm:py-3.5 bg-slate-950 text-white border-b-2 border-cyan-400 shrink-0">
+        {/* כותרת המדריך המותאמת למצב תלמיד או מורה */}
+        <div
+          className={`flex items-center justify-between gap-3 px-3 sm:px-5 py-2.5 sm:py-3.5 bg-slate-950 text-white border-b-2 shrink-0 ${
+            isTeacherMode ? 'border-indigo-400' : 'border-cyan-400'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-cyan-400 text-slate-950 inline-flex items-center justify-center shrink-0">
-              <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+            <div
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg text-slate-950 inline-flex items-center justify-center shrink-0 ${
+                isTeacherMode ? 'bg-indigo-400' : 'bg-cyan-400'
+              }`}
+            >
+              {isTeacherMode ? (
+                <GraduationCap className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+              ) : (
+                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+              )}
             </div>
             <div className="min-w-0">
               <h2
                 id="portal-guide-title"
                 className="font-display text-sm sm:text-lg font-black text-white truncate"
               >
-                מדריך הפורטל והרציונל הפדגוגי
+                {isTeacherMode ? 'מדריך למורה · רציונל פדגוגי וניהול' : 'מדריך לתלמידים · הסברים ודוגמאות'}
               </h2>
               <p className="hidden sm:block text-xs text-slate-300 truncate">
-                הסברים לתלמידים, דוגמאות ורציונל למורים
+                {isTeacherMode
+                  ? 'תצוגת מורה: מטרות חינוכיות, טיפים להוראה בכיתה וניהול הפורטל'
+                  : 'תצוגת תלמיד: צעד־אחר־צעד פשוט, דוגמאות מוכנות וטיפים לשמירה'}
               </p>
             </div>
           </div>
@@ -174,48 +220,49 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
           </button>
         </div>
 
-        {/* סרגל חיפוש, קהל יעד ופתיחת אינדקס במובייל */}
+        {/* סרגל החלפת תצוגה (Toggle תלמיד / מורה), חיפוש ואינדקס במובייל */}
         <div className="px-3 sm:px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
+          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5 lg:pb-0">
             <div
-              role="tablist"
-              aria-label="סינון תצוגת המדריך"
-              className="flex items-center gap-1.5 shrink-0"
+              role="radiogroup"
+              aria-label="החלפת תצוגת מדריך: תלמיד או מורה"
+              className="inline-flex items-center p-1 rounded-xl border-2 border-slate-950 bg-slate-200 shrink-0"
             >
-              {(
-                [
-                  { id: 'all', label: 'הכל', icon: Sparkles },
-                  { id: 'student', label: 'לתלמידים', icon: Users },
-                  { id: 'teacher', label: 'למורים', icon: GraduationCap },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const active = audience === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setAudience(tab.id)}
-                    className={`min-h-8 inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg border text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-slate-950 text-lime-300 border-slate-950'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-slate-950'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!isTeacherMode}
+                onClick={() => persistViewMode('student')}
+                className={`min-h-8 inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1 rounded-lg text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
+                  !isTeacherMode
+                    ? 'bg-cyan-400 text-slate-950 shadow-xs'
+                    : 'text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>תצוגת תלמיד</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isTeacherMode}
+                onClick={() => persistViewMode('teacher')}
+                className={`min-h-8 inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1 rounded-lg text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
+                  isTeacherMode
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>תצוגת מורה</span>
+              </button>
             </div>
 
             <button
               type="button"
               onClick={() => setIsMobileIndexOpen((prev) => !prev)}
               aria-expanded={isMobileIndexOpen}
-              className={`lg:hidden min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer ms-auto ${
+              className={`lg:hidden min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
                 isMobileIndexOpen
                   ? 'bg-cyan-400 text-slate-950 border-slate-950'
                   : 'bg-white text-blue-800 border-blue-300'
@@ -229,7 +276,7 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
           <div className="flex items-center gap-2 flex-1 lg:max-w-md">
             <div className="relative flex-1">
               <label htmlFor="portal-guide-search" className="sr-only">
-                חיפוש במדריך וברציונל הפדגוגי
+                {isTeacherMode ? 'חיפוש במדריך למורה' : 'חיפוש במדריך לתלמיד'}
               </label>
               <Search
                 className="w-3.5 h-3.5 text-slate-500 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none"
@@ -241,7 +288,7 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="חיפוש במדריך..."
+                placeholder={isTeacherMode ? 'חיפוש במדריך למורה...' : 'חיפוש במדריך לתלמיד...'}
                 className="w-full min-h-9 ps-8 pe-8 py-1.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm text-slate-950 placeholder:text-slate-500 focus:outline-none focus:border-slate-950"
               />
               {searchQuery && (
@@ -274,8 +321,11 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
               <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-slate-950">
-                <ListTree className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
-                <span>אינדקס מהיר</span>
+                <ListTree
+                  className={`w-4 h-4 shrink-0 ${isTeacherMode ? 'text-indigo-700' : 'text-cyan-700'}`}
+                  aria-hidden="true"
+                />
+                <span>{isTeacherMode ? 'נושאי המדריך למורה' : 'נושאי המדריך לתלמיד'}</span>
               </div>
               {isMobileIndexOpen && (
                 <button
@@ -310,19 +360,18 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
                                 onClick={() => jumpToSection(item.id)}
                                 className={`w-full text-start px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                                   isCurrent
-                                    ? 'bg-slate-950 text-lime-300 shadow-[2px_2px_0px_#06b6d4]'
+                                    ? isTeacherMode
+                                      ? 'bg-indigo-950 text-indigo-100 shadow-[2px_2px_0px_#6366f1]'
+                                      : 'bg-slate-950 text-lime-300 shadow-[2px_2px_0px_#06b6d4]'
                                     : 'bg-white text-slate-800 border border-slate-200 hover:border-slate-950 hover:bg-cyan-50'
                                 }`}
                               >
                                 <span className="truncate">{item.shortTitle}</span>
-                                <span className="text-[10px] opacity-75 shrink-0">
-                                  {item.audienceTags.includes('student') &&
-                                  item.audienceTags.includes('teacher')
-                                    ? 'ת+מ'
-                                    : item.audienceTags.includes('student')
-                                      ? 'תלמיד'
-                                      : 'מורה'}
-                                </span>
+                                {!item.audienceTags.includes('student') && (
+                                  <span className="text-[10px] font-extrabold text-indigo-700 shrink-0">
+                                    ניהול
+                                  </span>
+                                )}
                               </button>
                             </li>
                           );
@@ -335,7 +384,7 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
             )}
           </aside>
 
-          {/* תוכן הסעיפים */}
+          {/* תוכן הסעיפים: מופרד לחלוטין בין תצוגת תלמיד לתצוגת מורה */}
           <div className="lg:col-span-8 overflow-y-auto p-3 sm:p-5 space-y-4 bg-white">
             {filteredSections.length === 0 ? (
               <div className="rounded-2xl border-2 border-dashed border-slate-300 p-10 text-center space-y-3">
@@ -344,24 +393,19 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
                   לא נמצאו סעיפים התואמים ל־&quot;{searchQuery}&quot;
                 </h3>
                 <p className="text-sm text-slate-600">
-                  נסו מילת חיפוש קצרה יותר (כמו &quot;פרומפט&quot;, &quot;תוויות&quot;, &quot;שלב 4&quot; או &quot;פרטיות&quot;) או נקו את הסינון.
+                  נסו מילת חיפוש קצרה יותר (כמו &quot;פרומפט&quot;, &quot;תוויות&quot;, &quot;שלב 4&quot; או &quot;פרטיות&quot;) או נקו את החיפוש.
                 </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setAudience('all');
-                  }}
+                  onClick={() => setSearchQuery('')}
                   className="min-h-10 px-4 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold cursor-pointer hover:bg-lime-300"
                 >
-                  איפוס חיפוש והצגת כל המדריך
+                  איפוס חיפוש
                 </button>
               </div>
             ) : (
               filteredSections.map((section) => {
                 const isHighlighted = highlightedId === section.id;
-                const showStudent = audience === 'all' || audience === 'student';
-                const showTeacher = audience === 'all' || audience === 'teacher';
 
                 return (
                   <article
@@ -369,24 +413,29 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
                     ref={(el) => {
                       sectionRefs.current[section.id] = el;
                     }}
-                    className={`rounded-2xl border-2 p-4 sm:p-5 space-y-4 transition-all scroll-mt-4 ${
+                    className={`rounded-2xl border-2 p-4 sm:p-5 space-y-3.5 transition-all scroll-mt-4 ${
                       isHighlighted
-                        ? 'border-slate-950 bg-cyan-50/40 ring-4 ring-lime-400 shadow-[5px_5px_0px_#020617]'
+                        ? isTeacherMode
+                          ? 'border-indigo-950 bg-indigo-50/40 ring-4 ring-indigo-400 shadow-[5px_5px_0px_#312e81]'
+                          : 'border-slate-950 bg-cyan-50/40 ring-4 ring-lime-400 shadow-[5px_5px_0px_#020617]'
                         : 'border-slate-200 bg-white hover:border-slate-400'
                     }`}
                   >
-                    <header className="border-b border-slate-200 pb-3 space-y-1">
+                    <header className="border-b border-slate-200 pb-2.5 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-black text-blue-700">
+                        <span
+                          className={`text-[11px] font-black ${
+                            isTeacherMode ? 'text-indigo-700' : 'text-cyan-800'
+                          }`}
+                        >
                           {section.groupLabel}
                         </span>
-                        <span className="text-[11px] font-bold text-slate-500">
-                          {section.audienceTags.includes('student') &&
-                          section.audienceTags.includes('teacher')
-                            ? 'מותאם לתלמידים ולמורים'
-                            : section.audienceTags.includes('student')
-                              ? 'מדריך לתלמיד'
-                              : 'למורים ולצוות הניהול'}
+                        <span
+                          className={`text-[11px] font-extrabold ${
+                            isTeacherMode ? 'text-indigo-700' : 'text-cyan-800'
+                          }`}
+                        >
+                          {isTeacherMode ? 'תצוגת מורה' : 'תצוגת תלמיד'}
                         </span>
                       </div>
                       <h3 className="font-display text-lg sm:text-xl font-black text-slate-950">
@@ -394,68 +443,67 @@ export const PortalGuideModal: React.FC<PortalGuideModalProps> = ({
                       </h3>
                     </header>
 
-                    <div className="space-y-3.5">
-                      {showStudent && (
-                        <div className="rounded-xl border-2 border-cyan-300 bg-cyan-50/75 p-4 space-y-2.5">
-                          <div className="flex items-center gap-2 text-sm font-black text-cyan-950">
-                            <Users className="w-4 h-4 text-cyan-700 shrink-0" aria-hidden="true" />
-                            <span>לתלמידים · {section.studentTitle}</span>
-                          </div>
-                          <p className="text-sm text-slate-800 leading-relaxed">
-                            {section.studentSummary}
-                          </p>
-                          {section.studentTips.length > 0 && (
-                            <ul className="space-y-1.5 text-xs sm:text-sm text-slate-800 list-disc ps-5">
-                              {section.studentTips.map((tip, idx) => (
-                                <li key={idx} className="leading-relaxed">
-                                  {tip}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {section.studentExamples && section.studentExamples.length > 0 && (
-                            <div className="pt-1 space-y-2">
-                              {section.studentExamples.map((ex, idx) => (
-                                <div
-                                  key={idx}
-                                  className="rounded-lg border border-cyan-200 bg-white p-3 text-xs text-slate-800 space-y-1"
-                                >
-                                  <div className="inline-flex items-center gap-1.5 font-extrabold text-cyan-900">
-                                    <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
-                                    <span>{ex.title}</span>
-                                  </div>
-                                  <p className="leading-relaxed">{ex.body}</p>
+                    {!isTeacherMode ? (
+                      <div className="rounded-xl border-2 border-cyan-300 bg-cyan-50/75 p-4 space-y-2.5">
+                        <div className="flex items-center gap-2 text-sm font-black text-cyan-950">
+                          <Users className="w-4 h-4 text-cyan-700 shrink-0" aria-hidden="true" />
+                          <span>{section.studentTitle}</span>
+                        </div>
+                        <p className="text-sm text-slate-800 leading-relaxed">
+                          {section.studentSummary}
+                        </p>
+                        {section.studentTips.length > 0 && (
+                          <ul className="space-y-1.5 text-xs sm:text-sm text-slate-800 list-disc ps-5">
+                            {section.studentTips.map((tip, idx) => (
+                              <li key={idx} className="leading-relaxed">
+                                {tip}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {section.studentExamples && section.studentExamples.length > 0 && (
+                          <div className="pt-1 space-y-2">
+                            {section.studentExamples.map((ex, idx) => (
+                              <div
+                                key={idx}
+                                className="rounded-lg border border-cyan-200 bg-white p-3 text-xs text-slate-800 space-y-1"
+                              >
+                                <div className="inline-flex items-center gap-1.5 font-extrabold text-cyan-900">
+                                  <Lightbulb
+                                    className="w-3.5 h-3.5 text-amber-500 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{ex.title}</span>
                                 </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {showTeacher && (
-                        <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/70 p-4 space-y-2">
-                          <div className="flex items-center gap-2 text-sm font-black text-indigo-950">
-                            <GraduationCap
-                              className="w-4 h-4 text-indigo-700 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span>למורים · {section.teacherTitle}</span>
+                                <p className="leading-relaxed">{ex.body}</p>
+                              </div>
+                            ))}
                           </div>
-                          <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
-                            {section.teacherRationale}
-                          </p>
-                          {section.teacherClassroomTips.length > 0 && (
-                            <ul className="space-y-1 text-xs text-indigo-950 list-disc ps-5">
-                              {section.teacherClassroomTips.map((tip, idx) => (
-                                <li key={idx} className="leading-relaxed">
-                                  {tip}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
+                        )}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5">
+                        <div className="flex items-center gap-2 text-sm font-black text-indigo-950">
+                          <GraduationCap
+                            className="w-4 h-4 text-indigo-700 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{section.teacherTitle}</span>
                         </div>
-                      )}
-                    </div>
+                        <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                          {section.teacherRationale}
+                        </p>
+                        {section.teacherClassroomTips.length > 0 && (
+                          <ul className="space-y-1.5 text-xs sm:text-sm text-indigo-950 list-disc ps-5">
+                            {section.teacherClassroomTips.map((tip, idx) => (
+                              <li key={idx} className="leading-relaxed">
+                                {tip}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                   </article>
                 );
               })

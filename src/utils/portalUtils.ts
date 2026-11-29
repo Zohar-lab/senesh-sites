@@ -11,10 +11,15 @@ export const GAME_GENERATOR_URL =
   'https://sites.google.com/edu-haifa.org.il/shm/full-page-embed';
 
 export const SITE_TAGS: readonly SiteTag[] = [
-  'משחק תחביב',
-  'חקר',
-  'מידע',
-  'חברה',
+  'משחקים',
+  'חדר בריחה',
+  'חידון וטריוויה',
+  'סיפור ויצירה',
+  'מצגת נושא',
+  'כרזה ומידע',
+  'מיני-מוזיאון',
+  'חקר ומדע',
+  'חברה וקהילה',
   'מועצת תלמידים',
   'מחשבים ורשת',
 ] as const;
@@ -230,18 +235,28 @@ function mapSingleTokenToSiteTag(rawToken: string): SiteTag | null {
   if (!value) return null;
   if (ALLOWED_TAG_SET.has(value)) return value as SiteTag;
 
-  if (/מועצת|תלמידים|הנהג|דמוקרטי|קמפיין|בחירות/.test(value)) return 'מועצת תלמידים';
-  if (/מחשב|רשת|קוד|תכנות|דיגיטל|טכנולוג|אבטחה|אינטרנט/.test(value)) return 'מחשבים ורשת';
-  if (/משחק|תחביב|פנאי|ארקייד|שחמט|ספורט|קריאה/.test(value)) return 'משחק תחביב';
-  if (/חקר|מדע|טבע|חלל|חיות|סביבה|ניסוי|למיד/.test(value)) return 'חקר';
-  if (/חברה|המלצ|תרבות|חגים|שכבה|כיתה|קהילה|יצירה|סיפור/.test(value)) return 'חברה';
-  if (/מידע|אנציקלופד|מדריך|חדשות|היסטור/.test(value)) return 'מידע';
+  if (value === 'משחק תחביב') return 'משחקים';
+  if (value === 'חקר') return 'חקר ומדע';
+  if (value === 'מידע') return 'כרזה ומידע';
+  if (value === 'חברה') return 'חברה וקהילה';
+
+  if (/בריחה|מנעול|חידות/.test(value)) return 'חדר בריחה';
+  if (/חידון|טריוויה|שאלון/.test(value)) return 'חידון וטריוויה';
+  if (/מצגת|שקופי/.test(value)) return 'מצגת נושא';
+  if (/מוזיאון|תערוכ|יומן מסע|שורשים|מורשת/.test(value)) return 'מיני-מוזיאון';
+  if (/סיפור|עלילה|בחירות|מגזין|קריאה|ספרות|יצירה/.test(value)) return 'סיפור ויצירה';
+  if (/מועצת|הנהג|דמוקרטי|קמפיין|בחירות/.test(value)) return 'מועצת תלמידים';
+  if (/מחשב|רשת|קוד|תכנות|דיגיטל|טכנולוג|אבטחה|אינטרנט|רובוטיק/.test(value)) return 'מחשבים ורשת';
+  if (/משחק|תחביב|פנאי|ארקייד|שחמט|ספורט/.test(value)) return 'משחקים';
+  if (/חקר|מדע|טבע|חלל|חיות|סביבה|ניסוי|למיד/.test(value)) return 'חקר ומדע';
+  if (/חברה|המלצ|תרבות|חגים|שכבה|כיתה|קהילה/.test(value)) return 'חברה וקהילה';
+  if (/כרזה|אינפוגרפ|פוסטר|מידע|אנציקלופד|מדריך|חדשות|היסטור/.test(value)) return 'כרזה ומידע';
 
   return null;
 }
 
 /**
- * נירמול קשיח של מערך תוויות לרשימה של 1-6 תוויות רשמיות המותרות בחוקי Firestore
+ * נירמול קשיח של מערך תוויות לרשימת התוויות הרשמיות המותרות בחוקי Firestore
  */
 export function normalizeTags(rawTags?: unknown, fallbackCategory?: string): SiteTag[] {
   const collected: SiteTag[] = [];
@@ -272,18 +287,18 @@ export function normalizeTags(rawTags?: unknown, fallbackCategory?: string): Sit
     }
     if (collected.length === 0) {
       if (fallbackCategory.includes('מדע וטבע') || fallbackCategory.includes('למידה וחקר')) {
-        pushTag('חקר');
-        pushTag('מידע');
+        pushTag('חקר ומדע');
+        pushTag('כרזה ומידע');
       } else if (fallbackCategory.includes('יצירה וסיפורים')) {
-        pushTag('חברה');
+        pushTag('סיפור ויצירה');
       } else if (fallbackCategory.includes('תחביבים')) {
-        pushTag('משחק תחביב');
+        pushTag('משחקים');
       }
     }
   }
 
   if (collected.length === 0) {
-    collected.push('מידע');
+    collected.push('כרזה ומידע');
   }
 
   return collected;
@@ -291,7 +306,7 @@ export function normalizeTags(rawTags?: unknown, fallbackCategory?: string): Sit
 
 export function normalizeCategory(raw: string): SiteTag {
   const normalized = normalizeTags(undefined, raw);
-  return normalized[0] || 'מידע';
+  return normalized[0] || 'כרזה ומידע';
 }
 
 export function parseFeaturedFlag(raw?: unknown): boolean {

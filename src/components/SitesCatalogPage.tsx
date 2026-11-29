@@ -53,11 +53,16 @@ const TAG_FILTERS: TagFilter[] = ['הכל', ...SITE_TAGS];
 
 const TAG_ACTIVE_STYLES: Record<TagFilter, string> = {
   הכל: 'bg-slate-950 text-lime-300 border-slate-950 shadow-[3px_3px_0px_#06b6d4]',
-  'משחק תחביב': 'bg-amber-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
-  חקר: 'bg-lime-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
-  מידע: 'bg-cyan-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
-  חברה: 'bg-pink-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
-  'מועצת תלמידים': 'bg-violet-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  משחקים: 'bg-amber-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'חדר בריחה': 'bg-purple-600 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'חידון וטריוויה': 'bg-orange-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'סיפור ויצירה': 'bg-fuchsia-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'מצגת נושא': 'bg-cyan-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'כרזה ומידע': 'bg-sky-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'מיני-מוזיאון': 'bg-teal-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'חקר ומדע': 'bg-lime-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'חברה וקהילה': 'bg-pink-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'מועצת תלמידים': 'bg-violet-600 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
   'מחשבים ורשת': 'bg-blue-600 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
 };
 
@@ -124,10 +129,15 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
   const tagCounts = useMemo(() => {
     const map: Record<TagFilter, number> = {
       הכל: sites.length,
-      'משחק תחביב': 0,
-      חקר: 0,
-      מידע: 0,
-      חברה: 0,
+      משחקים: 0,
+      'חדר בריחה': 0,
+      'חידון וטריוויה': 0,
+      'סיפור ויצירה': 0,
+      'מצגת נושא': 0,
+      'כרזה ומידע': 0,
+      'מיני-מוזיאון': 0,
+      'חקר ומדע': 0,
+      'חברה וקהילה': 0,
       'מועצת תלמידים': 0,
       'מחשבים ורשת': 0,
     };

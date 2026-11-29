@@ -800,7 +800,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
         setCopiedJustNow(true);
         window.setTimeout(() => setCopiedJustNow(false), 2200);
       }
-      showToast('הפרומפט הועתק ללוח! עכשיו אפשר להדביק אותו במחולל.');
+      showToast('הפרומפט הועתק ללוח! עכשיו אפשר להדביק אותו בכלי היצירה.');
     } catch {
       if (!customText && promptTextareaRef.current) {
         promptTextareaRef.current.focus();
@@ -1456,7 +1456,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
           aria-labelledby="magic-premenu-heading"
           className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6"
         >
-          <div className="bg-[#101b22] border-2 border-lime-400/70 rounded-3xl p-5 sm:p-7 shadow-[0_0_32px_rgba(163,230,53,0.12)] space-y-2 text-center">
+          <div className="bg-[#101b22] border-2 border-lime-400/70 rounded-3xl p-5 sm:p-7 shadow-[0_0_32px_rgba(163,230,53,0.12)] space-y-3 text-center">
             <h2
               id="magic-premenu-heading"
               className="font-display text-2xl sm:text-4xl font-black text-lime-300"
@@ -1466,6 +1466,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
             <p className="text-xs sm:text-base text-slate-200 max-w-3xl mx-auto leading-relaxed">
               בחרו את סוג היצירה שמתאים לכם. כל השאלות, הדוגמאות, התצוגה המקדימה והפרומפט הסופי יתאימו את עצמם אוטומטית לבחירה שלכם!
             </p>
+            <div className="flex justify-center pt-1">
+              <GuideInfoButton
+                sectionId="generator-tracks"
+                onOpenGuide={onOpenGuide}
+                variant="neon"
+                label="איך בוחרים סוג יצירה? מדריך והשוואה בין 7 הפרומפטים"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1632,14 +1640,32 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
             </div>
 
             {showStepHelp && (
-              <div className="mb-3.5 rounded-xl border border-cyan-400/40 bg-[#0b1116]/90 p-3 space-y-2">
+              <div className="mb-3.5 rounded-xl border border-cyan-400/40 bg-[#0b1116]/90 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black text-cyan-300">
+                    עזרה · מסלול {activeTrack.shortLabel} · שלב {wizard.currentStep} מתוך 7
+                  </span>
+                  <GuideInfoButton
+                    sectionId={activeStepHelp.guideSectionId}
+                    onOpenGuide={onOpenGuide}
+                    variant="neon"
+                    label="רציונל למורה ומדריך מלא"
+                  />
+                </div>
+
                 <p className="text-xs text-slate-200 leading-relaxed">
                   <strong className="text-cyan-300">{activeStepHelp.friendlyTitle}:</strong>{' '}
                   {activeStepHelp.whatToWrite} {activeStepHelp.whyItMatters}
                 </p>
 
+                {activeStepHelp.ageTip && (
+                  <p className="text-[11px] text-lime-300 bg-lime-400/10 border border-lime-400/30 rounded-lg px-2.5 py-1.5 leading-relaxed font-bold">
+                    💡 טיפ לכיתה: {activeStepHelp.ageTip}
+                  </p>
+                )}
+
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-amber-300">דוגמאות למילוי:</span>
+                  <span className="text-[11px] font-bold text-amber-300">דוגמאות למילוי בלחיצה:</span>
                   {activeStepHelp.examples.map((ex) => (
                     <button
                       key={ex.id}
@@ -3098,7 +3124,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 className="min-h-11 px-4 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>העתק פרומפט למחולל</span>
+                <span>העתק פרומפט לכלי היצירה</span>
               </button>
 
               <button
@@ -3131,6 +3157,10 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 <span>הורד כקובץ TXT</span>
               </button>
             </div>
+
+            <p className="text-[11px] sm:text-xs text-slate-300 bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2 leading-relaxed">
+              💡 העתיקו את הפרומפט והדביקו אותו בכלי היצירה של בית הספר, או שמרו בספרייה כדי שהמורה יפיק ויאשר את התוצר בפורטל.
+            </p>
 
             <a
               href={GAME_GENERATOR_URL}

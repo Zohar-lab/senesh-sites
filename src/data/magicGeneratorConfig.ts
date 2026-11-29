@@ -109,7 +109,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       'בניית משחק דפדפן אמיתי עם דמות ראשית, אתגרים ומכשולים, לבבות חיים, 3 רמות קושי ומסך הדרכה לשחקנים.',
     sampleIdea: 'למשל: תופסת בחלל, מרוץ כוכבים או שף מהיר',
     accentTone: 'lime',
-    defaultSiteTag: 'משחק תחביב',
+    defaultSiteTag: 'משחקים',
     nounSingular: 'משחק',
     nounDefinite: 'המשחק',
     simulatorTitle: 'תצוגה מקדימה של מסכי המשחק',
@@ -245,6 +245,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: '3 לבבות חיים מאפשרים ללמוד מטעות בלי להתבאס מיד.',
         examples: [
           { id: 'g4-stars', label: 'איסוף כוכבים מול רובוטים', description: '15 כוכבים + 3 לבבות', patch: { winCondition: 'אוספים 15 כוכבים זוהרים לפני שנגמר הזמן', conflictObstacle: 'רובוטים שומרים וטיימר של 60 שניות', loseCondition: 'כשנגמרים כל 3 הלבבות או נגמר הזמן' } },
+          { id: 'g4-sea', label: 'מיחזור בים מול שקיות', description: 'משימת טבע עם טיימר', patch: { winCondition: 'ממחזרים 12 בקבוקים ומגיעים אל המפרץ הנקי', conflictObstacle: 'זרמי מים חזקים ומדוזות שצריך לעקוף', loseCondition: 'כשנגמרים 3 לבבות או נגמר הזמן' } },
         ],
       },
       5: {
@@ -256,6 +257,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'שנו לפחות שני דברים בין קל לקשה.',
         examples: [
           { id: 'g5-bal', label: 'דירוג קלאסי מאוזן', description: 'הבדל בקצב ובלבבות', patch: { easyLevel: 'מעט מכשולים, תנועה איטית ו-5 לבבות', mediumLevel: 'מהירות רגילה ו-3 לבבות', hardLevel: 'מכשולים מהירים ורבים, ו-2 לבבות בלבד' } },
+          { id: 'g5-timer', label: 'הבדל בזמן ובנקודות יעד', description: 'מותאם א׳–ג׳ מול ה׳–ו׳', patch: { easyLevel: 'יעד של 8 פריטים בלבד, 90 שניות ובונוס נקודות', mediumLevel: 'יעד של 15 פריטים, 60 שניות', hardLevel: 'יעד של 25 פריטים, 45 שניות ומכשולים זזים' } },
         ],
       },
       6: {
@@ -279,6 +281,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'השתמשו בכפתור "נסח לי הדרכה אוטומטית" כבסיס!',
         examples: [
           { id: 'g7-ctrl', label: 'חצים + רווח + מגע', description: 'עובד במחשב ובטלפון', patch: { controls: 'חצים לתנועה, רווח לקפיצה, וכפתורי מגע במסך לנייד', tutorialText: 'זוזו עם החצים, קפצו מעל המכשולים ואספו נקודות עד הניצחון!' } },
+          { id: 'g7-tap', label: 'לחיצה בעכבר ובמגע בלבד', description: 'קל במיוחד לכיתות א׳–ג׳', patch: { controls: 'לחיצה בעכבר או נגיעה באצבע במסך הנייד', tutorialText: 'לחצו על הדמויות והפריטים הטובים כדי לאסוף נקודות והימנעו ממכשולים!' } },
         ],
       },
     },
@@ -292,7 +295,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       'יצירת מצגת אינטראקטיבית או מיני-אתר מרתק להצגת תחביב אהוב או עבודת חקר לימודית, כולל שקופיות, עובדות ושאלת בדיקה.',
     sampleIdea: 'למשל: חקר כוכבי הלכת, עולם הכדורגל, או אומנות האוריגמי',
     accentTone: 'cyan',
-    defaultSiteTag: 'חקר',
+    defaultSiteTag: 'מצגת נושא',
     nounSingular: 'מצגת',
     nounDefinite: 'המצגת',
     simulatorTitle: 'תצוגה מקדימה של המצגת האינטראקטיבית',
@@ -427,7 +430,8 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         whatToWrite: 'כתבו מה המסר העיקרי, איזה מיתוס/שאלה בודקים, ואיך הקהל משתתף בסוף.',
         ageTip: 'שאלה אחת מפתיעה בכניסה תופסת את תשומת הלב של כל הכיתה!',
         examples: [
-          { id: 'p4-fact', label: 'שאלת חקר + חידון קצר בסוף', description: 'מבנה חקר מנצח', patch: { winCondition: 'להבין מדוע שמירה על הדבורים קריטית לטבע ולמזון שלנו', conflictObstacle: 'מיתוס: דבורים רק עוקצות — איך באמת הן עוזרות לכל פרח ופרי?', loseCondition: 'בשקופית הסיום מופיעה שאלת אמת/שקר עם הסבר מפתיע' } },
+          { id: 'p4-fact', label: 'חקר: שאלה + חידון בסוף', description: 'מבנה חקר מנצח', patch: { winCondition: 'להבין מדוע שמירה על הדבורים קריטית לטבע ולמזון שלנו', conflictObstacle: 'מיתוס: דבורים רק עוקצות — איך באמת הן עוזרות לכל פרח ופרי?', loseCondition: 'בשקופית הסיום מופיעה שאלת אמת/שקר עם הסבר מפתיע' } },
+          { id: 'p4-hobby', label: 'תחביב: מיומנות + אתגר', description: 'מתאים לספורט, ציור או מוזיקה', patch: { winCondition: 'לגלות איך כל אחד יכול להתחיל ליהנות מהתחביב בצורה בטוחה וכיפית', conflictObstacle: 'מה הטעות הכי נפוצה שמתחילים עושים, ואיך מתקנים אותה?', loseCondition: 'שאלת "איזה טיפ הכי תזכרו?" או סקר קצר לכיתה' } },
         ],
       },
       5: {
@@ -438,7 +442,8 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         whatToWrite: 'תכננו מה יופיע בפתיחה, בגוף המצגת ובסיכום.',
         ageTip: 'שימו רק רעיון מרכזי אחד בכל שקופית כדי שיישאר נקי!',
         examples: [
-          { id: 'p5-3parts', label: 'פתיחה, 3 עובדות, סיכום', description: 'מבנה 5 שקופיות מסודר', patch: { easyLevel: 'שקופיות 1–2: הצגת הנושא ושאלת הפתיחה בצורה פשוטה וברורה', mediumLevel: 'שקופיות 3–4: 3 עובדות מפתיעות או דוגמאות מצולמות מהתחביב', hardLevel: 'שקופית 5: סיכום בנקודות קצרות ושאלת סיכום אינטראקטיבית לכיתה' } },
+          { id: 'p5-3parts', label: 'חקר: פתיחה, עובדות, סיכום', description: 'מבנה 5 שקופיות מסודר', patch: { easyLevel: 'שקופיות 1–2: הצגת הנושא ושאלת הפתיחה בצורה פשוטה וברורה', mediumLevel: 'שקופיות 3–4: 3 עובדות מפתיעות או דוגמאות מהשטח', hardLevel: 'שקופית 5: סיכום בנקודות קצרות ושאלת סיכום אינטראקטיבית לכיתה' } },
+          { id: 'p5-hobby', label: 'תחביב: היכרות, ציוד, טיפים', description: 'מצוין לתחביב אישי', patch: { easyLevel: 'חלק 1: איך התאהבתי בתחביב ומה הרעיון שלו', mediumLevel: 'חלק 2: הציוד הדרוש ו-3 טריקים מעניינים שלמדתי', hardLevel: 'חלק 3: המלצה לחברים איך להתנסות לראשונה + שאלת סיכום' } },
         ],
       },
       6: {
@@ -462,6 +467,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'לחצו על "נסח לי פתיח אוטומטי" ותוכלו לערוך בקלות!',
         examples: [
           { id: 'p7-nav', label: 'דפדוף נוח במחשב ובמובייל', description: 'חיצים + תפריט פרקים', patch: { controls: 'כפתורי הבא/הקודם גדולים, חיצי מקלדת ותפריט פרקים מהיר למעלה', tutorialText: 'שלום לכולם! הכנו עבורכם מצגת אינטראקטיבית ומרתקת — לחצו על התחל וטיילו בין השקופיות!' } },
+          { id: 'p7-class', label: 'הרצאה מול לוח הכיתה', description: 'מתאים להצגה בכיתה', patch: { controls: 'כפתורי דפדוף גדולים בתחתית השקופית וכרטיסיות לחיצות לעובדות', tutorialText: 'ברוכים הבאים להרצאה שלנו! לחצו על "התחל מצגת" וגלו איתנו עובדות מפתיעות!' } },
         ],
       },
     },
@@ -475,7 +481,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       'כתיבת ספר עלילה חי שבו הקורא מחליט בכל צומת לאן הדמות הולכת, מגלה סודות ופותח כמה סופים מפתיעים.',
     sampleIdea: 'למשל: מפתח היער האבוד, בלשית בית הספר או מסע בזמן',
     accentTone: 'pink',
-    defaultSiteTag: 'מידע',
+    defaultSiteTag: 'סיפור ויצירה',
     nounSingular: 'סיפור אינטראקטיבי',
     nounDefinite: 'הסיפור',
     simulatorTitle: 'תצוגה מקדימה של הסיפור האינטראקטיבי',
@@ -584,6 +590,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: '2 כפתורי בחירה בכל סצנה הם האיזון המושלם!',
         examples: [
           { id: 's2-orig', label: 'סיפור הרפתקאות מקורי', description: '2 החלטות בכל צומת', patch: { isRealWorldBased: 'no' } },
+          { id: 's2-insp', label: 'השראה מאגדה עם טוויסט', description: 'שינוי עלילה מוכרת', patch: { isRealWorldBased: 'yes', realWorldGame: 'אגדות עם ומשלי שועלים', digitalTwist: 'בכל צומת יש בחירה אמיצה או זהירה שמשנה את הסוף ואת החברים שפוגשים.' } },
         ],
       },
       3: {
@@ -595,6 +602,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'גוף ראשון הופך כל תלמיד לגיבור הסיפור.',
         examples: [
           { id: 's3-fp', label: 'ספר מאויר בגוף ראשון', description: 'אתם מחליטים!', patch: { dimension: '2D', cameraView: 'דרך עיני השחקן' } },
+          { id: 's3-map', label: 'ספר עם מספר ומפת מסע', description: 'ליווי מנקודת מבט חיצונית', patch: { dimension: '2D', cameraView: 'מבט מהצד' } },
         ],
       },
       4: {
@@ -606,6 +614,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'כדאי תמיד לתת כפתור "חזור לבחירה הקודמת" כשמגיעים למבוי סתום.',
         examples: [
           { id: 's4-ex', label: 'דילמות עם חזרה בטוחה', description: 'אף פעם לא נתקעים', patch: { winCondition: 'מוצאים את המפה השלמה וחוזרים למחנה לפני החשיכה', conflictObstacle: 'נהר שוצף, צומת שבילים בלי שלט וינשוף שומר', loseCondition: 'בחירה מוטעית מציגה סצנה מצחיקה ומחזירה לצומת הקודם' } },
+          { id: 's4-rid', label: 'צמתי חברות ושיתוף פעולה', description: 'דילמות חברתיות בכיתה', patch: { winCondition: 'עוזרים לכל הדמויות ביער ומגלים את תיבת האוצר המשותפת', conflictObstacle: 'דילמה אם לעצור לעזור לחבר או למהר קדימה', loseCondition: 'מגיעים לסוף מפתיע עם אפשרות לבדוק גם את הבחירה השנייה' } },
         ],
       },
       5: {
@@ -617,6 +626,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'הבטיחו לפחות 2 סופים שונים לגמרי!',
         examples: [
           { id: 's5-ex', label: '3 סופים ומפת מסלול', description: 'קצר, בינוני ומלא', patch: { easyLevel: '4 פרקים מהירים עד לסוף השמח', mediumLevel: '6 פרקים עם 2 סופים לבחירה', hardLevel: '8 פרקים כולל סוף סודי נסתר' } },
+          { id: 's5-young', label: 'מותאם לכיתות א׳–ד׳', description: 'משפטים קצרים ונעימים', patch: { easyLevel: 'סיפור קצר של 3 פרקים עם כפתורי בחירה גדולים', mediumLevel: '5 פרקים עם איסוף פריט אחד בדרך', hardLevel: '7 פרקים עם שני סופים חבויים' } },
         ],
       },
       6: {
@@ -628,6 +638,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'דמיינו איך עטיפת הספר תיראה בחנות ספרים!',
         examples: [
           { id: 's6-ex', label: 'יער קסום ומסתורי', description: 'גווני טבע וחום', patch: { artStyle: 'עולם הטבע', characterAndBg: 'גיבורה עם שכמייה צהובה ופנס קסם ביער עתיק עם שבילים מוארים.' } },
+          { id: 's6-space', label: 'הרפתקה צבעונית בחלל', description: 'כוכבים וחללית', patch: { artStyle: 'חלל וניאון זוהר', characterAndBg: 'אסטרונאוטית צעירה עם חתול רובוטי בתוך תחנת חלל צבעונית.' } },
         ],
       },
       7: {
@@ -639,6 +650,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'סיימו בשאלה פתוחה כמו "האם תיכנסו?"',
         examples: [
           { id: 's7-ex', label: 'כפתורי בחירה + חזרה', description: 'נוח במחשב ובנייד', patch: { controls: 'לחיצה על כרטיסי בחירה גדולים וכפתור התחלה מחדש', tutorialText: 'סיפור שבו אתם כותבים את ההמשך! קראו כל פרק ובחרו באומץ את הצעד הבא.' } },
+          { id: 's7-replay', label: 'מעודד קריאה חוזרת לסופים', description: 'גילוי כל הסופים', patch: { controls: 'כפתורי החלטה ברורים וכפתור "חזור צעד" לבדיקת סוף אחר', tutorialText: 'מוכנים להרפתקה? בכל צומת תבחרו כיוון — וכשמסיימים אפשר לחזור ולגלות סוף חדש!' } },
         ],
       },
     },
@@ -652,7 +664,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       'בניית חידון אינטראקטיבי עם שאלות רב-ברירה, רמזים, הסבר חינוכי אחרי כל תשובה, צבירת נקודות ורמות קושי.',
     sampleIdea: 'למשל: טריוויה במדעים, חידון ישראל או חידון הארי פוטר',
     accentTone: 'amber',
-    defaultSiteTag: 'חקר',
+    defaultSiteTag: 'חידון וטריוויה',
     nounSingular: 'חידון',
     nounDefinite: 'החידון',
     simulatorTitle: 'תצוגה מקדימה של לוח החידון',
@@ -763,6 +775,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'הכי חשוב: אחרי כל שאלה מופיע משפט הסבר קצר!',
         examples: [
           { id: 'q2-5050', label: 'עם רמז 50-50 ובונוס רצף', description: 'הוגן ומרגש', patch: { isRealWorldBased: 'yes', realWorldGame: 'קהוט ושעשועון טריוויה', digitalTwist: 'רמז 50-50 שמוחק 2 תשובות שגויות, בונוס רצף והסבר אחרי כל שאלה.' } },
+          { id: 'q2-orig', label: 'חידון מקורי בלי שעון מלחיץ', description: 'מותאם ללמידה רגועה', patch: { isRealWorldBased: 'no' } },
         ],
       },
       3: {
@@ -774,6 +787,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'רשת 4 כפתורים צבעוניים היא הנוחה ביותר.',
         examples: [
           { id: 'q3-grid', label: 'לוח 4 כפתורים נקי', description: 'קריא בכל מסך', patch: { dimension: '2D', cameraView: 'מבט מלמעלה' } },
+          { id: 'q3-host', label: 'במת אולפן עם מנחה בצד', description: 'אווירת שעשועון', patch: { dimension: '3D', cameraView: 'מבט מהצד' } },
         ],
       },
       4: {
@@ -785,6 +799,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'הראו בסוף תעודה או דירוג נחמד במקום "הפסדת".',
         examples: [
           { id: 'q4-ex', label: 'משוב מלמד בלי תסכול', description: 'הסבר בכל תשובה', patch: { winCondition: 'מסיימים את 10 השאלות ומקבלים מדליה לפי הניקוד', conflictObstacle: 'טיימר של 20 שניות ותשובות מסיחות חכמות', loseCondition: 'כשטועים מוצגת התשובה הנכונה עם הסבר קצר וממשיכים לשאלה הבאה' } },
+          { id: 'q4-cert', label: 'ציוני אבני דרך ותעודה', description: 'תגמול על למידה', patch: { winCondition: 'צוברים מעל 700 נקודות וזוכים בתעודת מומחה לכיתה', conflictObstacle: 'שאלות בונוס כפולות ורמז מוגבל אחד', loseCondition: 'רואים משפט חיזוק והסבר קצר שלומדים ממנו' } },
         ],
       },
       5: {
@@ -795,7 +810,8 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         whatToWrite: 'הגדירו הבדל במספר השאלות, זמן החשיבה והקושי.',
         ageTip: 'בקל מומלץ לבטל את הלחץ של השעון!',
         examples: [
-          { id: 'q5-ex', label: 'חימום, כיתתי ואלופים', description: 'התאמה לכל הכיתות', patch: { easyLevel: '5 שאלות קלות בלי שעון עצר', mediumLevel: '8 שאלות, 20 שניות לשאלה', hardLevel: '10 שאלות מתקדמות, 12 שניות לשאלה' } },
+          { id: 'q5-ex', label: 'חימום, כיתתי ואלופים', description: 'התאמה לכל הכיתות', patch: { easyLevel: '5 שאלות קלות בלי שעון עצר', mediumLevel: '8 שאלות, 20 שניות לשאלה', hardLevel: '10 שאלות מאתגרות, 12 שניות לשאלה' } },
+          { id: 'q5-grades', label: 'מכיתות א׳–ג׳ עד ה׳–ו׳', description: 'הדרגה ברמת השפה והקושי', patch: { easyLevel: '5 שאלות קצרות וברורות עם 2 רמזים', mediumLevel: '8 שאלות ידע כללי ורמז 50-50 אחד', hardLevel: '10 שאלות עומק עם בונוס רצף של 3 תשובות' } },
         ],
       },
       6: {
@@ -807,6 +823,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'שלבו צבעים רגועים ללוח השאלה כדי שהאותיות יהיו קלות לקריאה.',
         examples: [
           { id: 'q6-ex', label: 'אולפן חכם עם ינשוף מנחה', description: 'קריא ושמח', patch: { artStyle: 'מצויר וצבעוני', characterAndBg: 'ינשוף חכם עם כובע אקדמי על רקע אולפן כחול כהה עם כוכבים וניקוד זהוב.' } },
+          { id: 'q6-space', label: 'רובוט טריוויה בגלקסיה', description: 'אולפן ניאון', patch: { artStyle: 'חלל וניאון זוהר', characterAndBg: 'רובוט ידידותי בחללית מוארת עם כפתורי תשובה זוהרים וברורים.' } },
         ],
       },
       7: {
@@ -818,6 +835,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'אפשרו גם לחיצה בעכבר/אצבע וגם מקשי 1–4!',
         examples: [
           { id: 'q7-ex', label: 'מגע + מקלדת והסבר קצר', description: 'מוכן לכיתה', patch: { controls: 'לחיצה על כפתורי א/ב/ג/ד במסך או מקשי 1–4', tutorialText: 'ענו כמה שיותר מהר, אספו נקודות והשתמשו ברמז 50-50 כשצריך!' } },
+          { id: 'q7-tap', label: 'לחיצה קלה במובייל ובטאבלט', description: 'לכיתות א׳–ד׳', patch: { controls: 'לחיצה ישירה על התשובה הנכונה בעכבר או באצבע', tutorialText: 'בחרו רמה, קראו כל שאלה בנחת ולחצו על התשובה שלדעתכם נכונה!' } },
         ],
       },
     },
@@ -831,7 +849,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       'יצירת לוח מידע חזותי ולחיץ לחקר נושא (מדעי, היסטורי או חברתי) שבו לחיצה על אזורים שונים פותחת הסברים, נתונים והשוואות.',
     sampleIdea: 'למשל: אנטומיה של צמח, מערכת המים בישראל או זכויות הילד',
     accentTone: 'emerald',
-    defaultSiteTag: 'חקר',
+    defaultSiteTag: 'כרזה ומידע',
     nounSingular: 'כרזה אינטראקטיבית',
     nounDefinite: 'הכרזה',
     simulatorTitle: 'תצוגה מקדימה של הכרזה האינטראקטיבית',
@@ -930,6 +948,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'כרזה עונה הכי טוב על "איך זה עובד?" או "5 דברים על...".',
         examples: [
           { id: 'po1-water', label: 'מחזור המים בטבע', description: 'מדעי כדור הארץ', patch: { gameName: 'מסע טיפת המים — מחזור המים', gameSummary: 'כרזה לחיצה שמדגימה התאדות, עיבוי, גשם וזרימה לנחלים בצורה חזותית.' } },
+          { id: 'po1-rights', label: 'זכויות הילד בבית הספר', description: 'חברה וקהילה', patch: { gameName: 'הכרזה שלנו — זכויות וחובות בכיתה', gameSummary: 'אינפוגרפיקה שמציגה 5 ערכים מרכזיים בכיתה עם דוגמאות מהיומיום.' } },
         ],
       },
       2: {
@@ -941,6 +960,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: '4–6 נקודות לחיצות זה המספר הכי נוח לעיניים.',
         examples: [
           { id: 'po2-pop', label: 'נקודות חמות עם כרטיס קופץ', description: 'נקי ומסודר', patch: { isRealWorldBased: 'no' } },
+          { id: 'po2-map', label: 'תרשים מדעי + השוואת נתונים', description: 'מבוסס חומר לימוד', patch: { isRealWorldBased: 'yes', realWorldGame: 'תרשים מספרי המדעים', digitalTwist: 'לחיצה על כל מוקד פותחת כרטיס "הידעת?" ותנועה עדינה של התהליך.' } },
         ],
       },
       3: {
@@ -952,6 +972,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'ליומן היסטורי בחרו "ציר התפתחות"; לגוף האדם/טבע בחרו "תמונה מרכזית".',
         examples: [
           { id: 'po3-center', label: 'איור מרכזי + נקודות מסביב', description: 'קלאסי למדעים', patch: { dimension: '2D', cameraView: 'מבט מלמעלה' } },
+          { id: 'po3-timeline', label: 'ציר התפתחות מימין לשמאל', description: 'מצוין לתהליכים והיסטוריה', patch: { dimension: '2D', cameraView: 'מבט מהצד' } },
         ],
       },
       4: {
@@ -963,6 +984,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'הוסיפו "הידעת?" אחד בולט!',
         examples: [
           { id: 'po4-ex', label: 'עובדת שיא + התאמה קצרה', description: 'זכור ופעיל', patch: { winCondition: 'להבין את כל שלבי התהליך לפי הסדר', conflictObstacle: 'שאלת הידעת: מה קורה כשחלק אחד בשרשרת חסר?', loseCondition: 'משחקון קצר בסוף של התאמת תוויות לחלקים' } },
+          { id: 'po4-compare', label: 'השוואת נתונים + אמת/שקר', description: 'מעודד חשיבה ביקורתית', patch: { winCondition: 'להכיר 4 נתונים מרכזיים ולדעת להסביר אותם במילים שלנו', conflictObstacle: 'איזה נתון מפתיע שובר את מה שרובנו חשבנו?', loseCondition: 'כרטיסיית אמת/שקר בסיום הכרזה' } },
         ],
       },
       5: {
@@ -973,7 +995,8 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         whatToWrite: 'פרטו מה מופיע במבט מהיר, בנתונים ובהעמקה.',
         ageTip: 'במבט מהיר כתבו רק 4–5 מילים בכותרת.',
         examples: [
-          { id: 'po5-ex', label: '3 שכבות מסודרות', description: 'מבט מהיר עד חקר', patch: { easyLevel: '5 כותרות צבעוניות עם תמונה', mediumLevel: 'נתונים והשוואה ברורה במספרים', hardLevel: 'שאלת סיבה-תוצאה לחקר עצמאי' } },
+          { id: 'po5-ex', label: '3 שכבות מסודרות (מדע)', description: 'מבט מהיר עד חקר', patch: { easyLevel: '5 כותרות צבעוניות עם תמונה', mediumLevel: 'נתונים והשוואה ברורה במספרים', hardLevel: 'שאלת סיבה-תוצאה לחקר עצמאי' } },
+          { id: 'po5-soc', label: 'שכבות לנושא חברתי/היסטורי', description: 'מושגים, דוגמאות ודיון', patch: { easyLevel: 'מושגי יסוד ברורים בשפה נגישה', mediumLevel: 'דוגמאות אמיתיות מבית הספר והארץ', hardLevel: 'דילמה קצרה לדיון בכיתה' } },
         ],
       },
       6: {
@@ -985,6 +1008,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'שימו רקע בהיר או נקי מאחורי הטקסטים הקופצים!',
         examples: [
           { id: 'po6-ex', label: 'איור טבע נקי ובהיר', description: 'נעים לקריאה', patch: { artStyle: 'עולם הטבע', characterAndBg: 'תרשים צבעוני גדול במרכז על רקע קרם בהיר עם אייקונים ממוספרים.' } },
+          { id: 'po6-pop', label: 'פוסטר כיתתי צבעוני', description: 'אייקונים בולטים', patch: { artStyle: 'מצויר וצבעוני', characterAndBg: 'לוח אינפוגרפיקה עם תגי צבע מובחנים, חיצים ברורים וכרטיסים פתוחים.' } },
         ],
       },
       7: {
@@ -996,6 +1020,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'לחיצה על "נסח לי הדרכת סיור" תיצור טיוטה מוכנה!',
         examples: [
           { id: 'po7-ex', label: 'לחיצה על הנקודות הזוהרות', description: 'פשוט לכל גיל', patch: { controls: 'לחיצה על הנקודות הממוספרות וכפתור השוואה', tutorialText: 'לחצו על כל נקודה בכרזה כדי לפתוח עובדות מפתיעות, ובסוף נסו את שאלת האתגר!' } },
+          { id: 'po7-order', label: 'סיור ממוספר לפי סדר 1–5', description: 'מעולה לציר התפתחות', patch: { controls: 'לחיצה לפי מספרים 1 עד 5 או סינון נושאים למעלה', tutorialText: 'עקבו אחרי המספרים מ-1 ועד הסוף כדי לגלות את הסיפור המלא של התהליך!' } },
         ],
       },
     },
@@ -1009,7 +1034,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       'הרפתקת מנעולים, קודים סודיים ורמזים חבויים בחדרים שונים שבה הקבוצה פותרת חידות ופורצת החוצה בזמן.',
     sampleIdea: 'למשל: מפתח המעבדה הנעולה, סוד הכיתה או משימת סייבר',
     accentTone: 'violet',
-    defaultSiteTag: 'משחק תחביב',
+    defaultSiteTag: 'חדר בריחה',
     nounSingular: 'חדר בריחה',
     nounDefinite: 'חדר הבריחה',
     simulatorTitle: 'תצוגה מקדימה של חדר הבריחה',
@@ -1108,6 +1133,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: '3–4 מנעולים זה האורך המושלם לחדר בריחה בכיתה!',
         examples: [
           { id: 'e1-lib', label: 'תעלומת המוזיאון הנעול', description: 'היסטוריה ומסתורין', patch: { gameName: 'השעה הסגורה במוזיאון', gameSummary: 'שערי המוזיאון נסגרו בערב ועליכם למצוא 4 רמזים בין הפסלים כדי לפתוח את דלת היציאה.' } },
+          { id: 'e1-cyber', label: 'משימת סייבר ובטיחות ברשת', description: 'מחשבים וחשיבה', patch: { gameName: 'לשחרר את מחשב הכיתה', gameSummary: 'המחשב המרכזי ננעל בסיסמה סודית! פצחו 4 אתגרי רשת בטוחה כדי לשחרר את הקוד.' } },
         ],
       },
       2: {
@@ -1119,6 +1145,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'אפשר לחבר חידות מחשבון, אנגלית או מדעים!',
         examples: [
           { id: 'e2-uv', label: 'פנס כתב סתר + מנעולים', description: 'קסם דיגיטלי', patch: { isRealWorldBased: 'yes', realWorldGame: 'חדר בריחה כיתתי', digitalTwist: 'פנס שמגלה רמזים מוסתרים על הקיר ותיבת רמזים אוטומטית.' } },
+          { id: 'e2-orig', label: 'מבוך מנעולים מקורי מאפס', description: 'המצאה עצמאית', patch: { isRealWorldBased: 'no' } },
         ],
       },
       3: {
@@ -1130,6 +1157,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'מעבר בין 3–4 אזורים נותן הרגשה של חדר אמיתי.',
         examples: [
           { id: 'e3-view', label: 'מבט ישיר לתוך החדר', description: 'ברור וקל לסריקה', patch: { dimension: '2D', cameraView: 'דרך עיני השחקן' } },
+          { id: 'e3-walls', label: 'מעבר בין 4 קירות החדר', description: 'חיפוש סביב החדר', patch: { dimension: '2D', cameraView: 'מבט מהצד' } },
         ],
       },
       4: {
@@ -1141,6 +1169,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'כפתור "רמז" מונע תסכול ועוזר לכל אחד להצליח!',
         examples: [
           { id: 'e4-locks', label: '4 מנעולים מגוונים + רמז', description: 'איזון מצוין', patch: { winCondition: 'פתיחת כל 4 המנעולים והקשת קוד היציאה', conflictObstacle: 'מנעול מספרים, צופן סמלים, פאזל צבעים ומנעול מילה', loseCondition: 'בקוד שגוי אין פסילה אלא רמז עזר קטן' } },
+          { id: 'e4-math', label: 'צופן חשבון ואנגלית', description: 'חידות לימודיות', patch: { winCondition: 'אוספים את 3 המפתחות משלוש חידות שונות ופותחים את הדלת', conflictObstacle: 'חידת תרגיל חשבון, כתב סתר באנגלית וסדר כרונולוגי', loseCondition: 'אחרי 2 ניסיונות שגויים מופיע רמז שמכוון אל החפץ הנכון' } },
         ],
       },
       5: {
@@ -1152,6 +1181,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'בקל כדאי לתת רמזים פתוחים ללא הגבלת זמן.',
         examples: [
           { id: 'e5-ex', label: 'רמזים לפי רמה', description: 'קל עד אלופים', patch: { easyLevel: '3 מנעולים ורמזים ללא הגבלה', mediumLevel: '4 מנעולים, 10 דקות ו-3 רמזים', hardLevel: '5 מנעולים ו-6 דקות בלבד' } },
+          { id: 'e5-class', label: 'מצב תרגול מול מירוץ כיתה', description: 'בלי לחץ או מול שעון', patch: { easyLevel: 'שעון סופר קדימה בלי לחץ ועם הסבר בכל שלב', mediumLevel: '12 דקות לשכבה ורמז אחד לכל מנעול', hardLevel: '8 דקות בלבד עם חידה נוספת מוצפנת' } },
         ],
       },
       6: {
@@ -1163,6 +1193,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'למשל: פתקית על השולחן, שעון קיר ומגירה נעולה.',
         examples: [
           { id: 'e6-ex', label: 'מעבדת חלל זוהרת', description: 'סגנון ניאון מרתק', patch: { artStyle: 'חלל וניאון זוהר', characterAndBg: 'תחנת חלל כהה עם כספת זוהרת, לוח כוכבים ופאנל בקרה עם אורות צבעוניים.' } },
+          { id: 'e6-lib', label: 'חדר מסתורין חם (ספרייה)', description: 'שעון, ספר ופתק סודי', patch: { artStyle: 'מצויר וצבעוני', characterAndBg: 'חדר עץ עתיק עם ארון ספרים, תמונה על הקיר, תיבה נעולה ושעון קיר.' } },
         ],
       },
       7: {
@@ -1174,6 +1205,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'השתמשו בכפתור הניסוח האוטומטי!',
         examples: [
           { id: 'e7-ex', label: 'חיפוש חפצים והקשת קוד', description: 'הוראות ברורות', patch: { controls: 'לחיצה לבדיקת חפצים בחדר והקלדת קוד במנעול', tutorialText: 'חפשו רמזים נסתרים בכל פינה, חברו אותם יחד והקישו את הקוד הנכון כדי להיחלץ!' } },
+          { id: 'e7-team', label: 'תדריך עבודת צוות וכפתור רמז', description: 'מתאים לזוגות בכיתה', patch: { controls: 'נגיעה או לחיצה על פריטים, גרירת רמזים ושימוש בכפתור "קבל רמז"', tutorialText: 'עבדו יחד כצוות: בדקו כל חפץ בחדר, רשמו את המספרים שתגלו ושחררו את המנעולים!' } },
         ],
       },
     },
@@ -1187,7 +1219,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       'הקמת תערוכה וירטואלית של מוצגים, פסלים או תגליות — או יומן מסע מתועד עם תחנות על ציר זמן וסיפורי אוצרות.',
     sampleIdea: 'למשל: מוזיאון ההמצאות הישראליות, יומן מסע של גיבור או תערוכת המשפחה',
     accentTone: 'sky',
-    defaultSiteTag: 'מידע',
+    defaultSiteTag: 'מיני-מוזיאון',
     nounSingular: 'מיני-מוזיאון',
     nounDefinite: 'המוזיאון',
     simulatorTitle: 'תצוגה מקדימה של אולמות המוזיאון',
@@ -1298,6 +1330,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'לוחית "הסיפור שמאחורי המוצג" היא תוספת נהדרת!',
         examples: [
           { id: 'm2-ex', label: 'השוואת עבר מול היום', description: 'לפני ואחרי בלחיצה', patch: { isRealWorldBased: 'yes', realWorldGame: 'ביקור במוזיאון אמיתי', digitalTwist: 'לחיצה על כל מוצג חושפת "איך זה נראה אז מול היום" וכרטיס מידע קולי/כתוב.' } },
+          { id: 'm2-orig', label: 'תערוכה מקורית של תגליות', description: 'אוצרות עצמאית', patch: { isRealWorldBased: 'no' } },
         ],
       },
       3: {
@@ -1309,6 +1342,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'ציר זמן מימין לשמאל מושלם ליומן מסע והיסטוריה!',
         examples: [
           { id: 'm3-ex', label: 'סיור לאורך ציר הזמן', description: 'ברור ומסודר', patch: { dimension: '2D', cameraView: 'מבט מהצד' } },
+          { id: 'm3-map', label: 'מפת אולמות לבחירה חופשית', description: 'מתאים למיני-מוזיאון', patch: { dimension: '2D', cameraView: 'מבט מלמעלה' } },
         ],
       },
       4: {
@@ -1320,6 +1354,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'הוספת הצבעה למוצג האהוב אהובה מאוד על ילדים!',
         examples: [
           { id: 'm4-ex', label: 'הצבעה למוצג האהוב בסוף', description: 'סיום שיתופי בכיתה', patch: { winCondition: 'לסייר בכל התחנות ולהכיר סיפור מאחורי כל מוצג', conflictObstacle: 'איך המוצג הכי קטן שינה את החיים של מיליוני אנשים?', loseCondition: 'פינת משאל מבקרים: בחירת המוצג הכי מפתיע' } },
+          { id: 'm4-quiz', label: 'ספר מבקרים וחידת אוצר', description: 'מסכם את היומן', patch: { winCondition: 'לגלות את כל התחנות ולפתור את חידת האוצר שבסוף הסיור', conflictObstacle: 'מה המכנה המשותף הסודי בין כל המוצגים בתערוכה?', loseCondition: 'טריוויה קצרה של 3 שאלות על המוצגים שהופיעו בגלריה' } },
         ],
       },
       5: {
@@ -1331,6 +1366,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'שימו 2–3 מוצגים בכל אולם.',
         examples: [
           { id: 'm5-ex', label: 'עבר, הווה ועתיד', description: 'חלוקה קלאסית ל-3 אולמות', patch: { easyLevel: 'אולם 1 · העבר: המוצגים הראשונים והתחלה', mediumLevel: 'אולם 2 · לב התערוכה: תגליות מפתיעות', hardLevel: 'אולם 3 · העתיד: רעיונות חדשניים ופינת מבקרים' } },
+          { id: 'm5-trip', label: '3 פרקים ליומן מסע', description: 'יציאה, שיא וחזרה', patch: { easyLevel: 'תחנת הפתיחה: הכנות למסע והמקום הראשון', mediumLevel: 'תחנות האמצע: גילויים מרגשים, נופים וחוויות', hardLevel: 'סיום המסע: תובנה אישית ותמונה למזכרת' } },
         ],
       },
       6: {
@@ -1342,6 +1378,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'רקע חם ונקי מדגיש כל תמונה ומוצג!',
         examples: [
           { id: 'm6-ex', label: 'גלריה מוארת ומזמינה', description: 'אסתטי וברור', patch: { artStyle: 'מצויר וצבעוני', characterAndBg: 'גלריה מוארת עם מסגרות עץ וקיר תכלת רך, ומדריך מצויר בכניסה.' } },
+          { id: 'm6-nat', label: 'מוזיאון טבע ושטח', description: 'מתאים ליומן מסע', patch: { artStyle: 'עולם הטבע', characterAndBg: 'מפת מסע מאוירת עם סיכות עץ, עלים, מצלמה ישנה וכרטיסי תחנות.' } },
         ],
       },
       7: {
@@ -1353,6 +1390,7 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
         ageTip: 'לחצו על הכפתור כדי לנסח ברכת פתיחה מיד!',
         examples: [
           { id: 'm7-ex', label: 'שער כניסה ודפדוף חופשי', description: 'ידידותי לכל מבקר', patch: { controls: 'לחיצה על כל מוצג להגדלה, מעבר אולמות למעלה וחצים', tutorialText: 'ברוכים הבאים לתערוכה שלנו! לחצו על המוצגים כדי לקרוא את הסיפור שמאחורי כל פריט.' } },
+          { id: 'm7-guide', label: 'מסלול תחנות 1 ← 2 ← 3', description: 'מושלם ליומן מסע', patch: { controls: 'כפתורי "תחנה הבאה" ו"חזרה למפה" + לחיצה על הפריטים', tutorialText: 'הצטרפו למסע המתועד שלנו! טיילו בין התחנות וקראו את היומן שחיברנו בכל מקום.' } },
         ],
       },
     },

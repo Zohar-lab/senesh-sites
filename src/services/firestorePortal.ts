@@ -207,7 +207,7 @@ function sanitizeSiteInput(
 
   const grade = (input.grade || "ג'-ד'").trim().slice(0, 30) || "ג'-ד'";
   const tags = normalizeTags(input.tags, input.category);
-  const category = (tags[0] || 'מידע').slice(0, 30);
+  const category = (tags[0] || 'כרזה ומידע').slice(0, 30);
   const isFeatured = forceUnfeatured ? false : Boolean(input.isFeatured);
 
   const description = (

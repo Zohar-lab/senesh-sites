@@ -219,7 +219,7 @@ export const SitePreviewMedia: React.FC<SitePreviewMediaProps> = ({
   title,
   creatorsText = '',
   grade = '',
-  primaryTag = 'מידע',
+  primaryTag = 'כרזה ומידע',
   siteUrl = '',
   imageUrl = '',
   allowAutoScreenshot = true,

@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  ArrowLeft,
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CloudUpload,
   Copy,
   Database,
@@ -33,6 +36,7 @@ import {
   UserPlus,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   getActiveFirebaseSecretConfig,
@@ -41,6 +45,7 @@ import {
 import {
   addEditorToFirestore,
   checkEditorAuthorization,
+  createGamePromptInFirestore,
   createSiteInFirestore,
   deleteGamePromptInFirestore,
   deleteSiteInFirestore,
@@ -55,9 +60,10 @@ import {
 } from '../services/firestorePortal';
 import { isSuperAdminEmail, SUPER_ADMIN_EMAIL } from '../services/googleAuth';
 import { uploadSiteCoverToStorage } from '../services/sitePreviewStorage';
-import { getCreationTrackConfig } from '../data/magicGeneratorConfig';
+import { getCreationTrackConfig, MAGIC_CREATION_TRACKS } from '../data/magicGeneratorConfig';
 import {
   AuthorizedEditor,
+  MagicCreationType,
   PromptProductionStatus,
   SavedGamePromptItem,
   SiteTag,
@@ -121,7 +127,7 @@ const EMPTY_SITE_FORM: SiteFormState = {
   creatorsText: '',
   creatorNote: '',
   grade: "ג'-ד'",
-  tags: ['חקר'],
+  tags: ['חקר ומדע'],
   isFeatured: false,
   description: '',
   siteUrl: '',
@@ -130,6 +136,7 @@ const EMPTY_SITE_FORM: SiteFormState = {
 };
 
 interface AdminPromptFormState {
+  creationType: MagicCreationType;
   promptName: string;
   gameName: string;
   creatorFirstName: string;
@@ -141,6 +148,7 @@ interface AdminPromptFormState {
 }
 
 const EMPTY_ADMIN_PROMPT_FORM: AdminPromptFormState = {
+  creationType: 'game',
   promptName: '',
   gameName: '',
   creatorFirstName: '',
@@ -174,10 +182,15 @@ function deriveDefaultTagsFromPrompt(
   const combined = `${gameTitle} ${promptText}`;
   const detected: SiteTag[] = [];
   if (/מועצת|תלמידים|הנהג|קמפיין/.test(combined)) detected.push('מועצת תלמידים');
-  if (/חקר|מדע|חלל|טבע|חיות|סביבה/.test(combined)) detected.push('חקר');
-  if (/מחשב|רשת|קוד|תכנות|דיגיטל/.test(combined)) detected.push('מחשבים ורשת');
-  if (/מידע|אנציקלופד|מדריך|היסטור/.test(combined)) detected.push('מידע');
-  if (/חברה|המלצ|כיתה|קהילה/.test(combined)) detected.push('חברה');
+  if (/חקר|מדע|חלל|טבע|חיות|סביבה/.test(combined)) detected.push('חקר ומדע');
+  if (/בריחה|מנעול|חידות/.test(combined)) detected.push('חדר בריחה');
+  if (/חידון|טריוויה|שאלון/.test(combined)) detected.push('חידון וטריוויה');
+  if (/מצגת|שקופי/.test(combined)) detected.push('מצגת נושא');
+  if (/מוזיאון|תערוכ|יומן מסע|שורשים|מורשת/.test(combined)) detected.push('מיני-מוזיאון');
+  if (/סיפור|עלילה|בחירות|מגזין|קריאה/.test(combined)) detected.push('סיפור ויצירה');
+  if (/מחשב|רשת|קוד|תכנות|דיגיטל|רובוט/.test(combined)) detected.push('מחשבים ורשת');
+  if (/כרזה|אינפוגרפ|מידע|אנציקלופד|מדריך|היסטור/.test(combined)) detected.push('כרזה ומידע');
+  if (/חברה|המלצ|כיתה|קהילה/.test(combined)) detected.push('חברה וקהילה');
   const preferredTag = getCreationTrackConfig(creationType).defaultSiteTag;
   if (!detected.includes(preferredTag)) {
     detected.unshift(preferredTag);
@@ -235,15 +248,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 }) => {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<'sites' | 'prompts' | 'editors' | 'deploy'>('sites');
+  const [activeTab, setActiveTab] = useState<'prompts' | 'sites' | 'editors' | 'deploy'>('prompts');
   const [statusFilter, setStatusFilter] = useState<'הכל' | 'ממתין' | 'מאושר' | 'נדחה'>('הכל');
   const [tagFilter, setTagFilter] = useState<TagFilter>('הכל');
+  const [siteSearch, setSiteSearch] = useState<string>('');
   const [onlyFeatured, setOnlyFeatured] = useState<boolean>(false);
   const [adminSites, setAdminSites] = useState<StudentSiteItem[]>([]);
   const [adminPrompts, setAdminPrompts] = useState<SavedGamePromptItem[]>([]);
   const [promptSearch, setPromptSearch] = useState<string>('');
   const [promptStatusFilter, setPromptStatusFilter] = useState<'הכל' | PromptProductionStatus>('הכל');
   const [expandedPromptId, setExpandedPromptId] = useState<string | null>(null);
+  const [expandedSiteId, setExpandedSiteId] = useState<string | null>(null);
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [canvasLaunchedPromptId, setCanvasLaunchedPromptId] = useState<string | null>(null);
   const [promptUrlDrafts, setPromptUrlDrafts] = useState<Record<string, string>>({});
@@ -272,6 +287,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [formPreviewKind, setFormPreviewKind] = useState<ResolvedPreviewKind>('smart-cover');
   const [previewActionSiteId, setPreviewActionSiteId] = useState<string | null>(null);
 
+  const [promptModalMode, setPromptModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingAdminPrompt, setEditingAdminPrompt] = useState<SavedGamePromptItem | null>(null);
   const [adminPromptForm, setAdminPromptForm] =
     useState<AdminPromptFormState>(EMPTY_ADMIN_PROMPT_FORM);
@@ -371,11 +387,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (!isOpen) {
       setShowSecretJson(false);
       setCopiedSecret(false);
+      setPromptModalMode(null);
       setEditingAdminPrompt(null);
       setAdminPromptModalError(null);
       setPendingCanvasSite(null);
       setCanvasSiteModalError(null);
       setCanvasLaunchedPromptId(null);
+      setExpandedPromptId(null);
+      setExpandedSiteId(null);
       setSelectedPromptIds([]);
     }
   }, [isOpen]);
@@ -389,7 +408,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         } else if (pendingCanvasSite) {
           setPendingCanvasSite(null);
           setCanvasSiteModalError(null);
-        } else if (editingAdminPrompt) {
+        } else if (promptModalMode) {
+          setPromptModalMode(null);
           setEditingAdminPrompt(null);
           setAdminPromptModalError(null);
         } else {
@@ -399,7 +419,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [isOpen, pendingConfirm, pendingCanvasSite, editingAdminPrompt, onClose]);
+  }, [isOpen, pendingConfirm, pendingCanvasSite, promptModalMode, onClose]);
 
   const activeFirebaseSecretConfig = useMemo(
     () => (isAuthorized ? getActiveFirebaseSecretConfig() : null),
@@ -450,14 +470,33 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     };
   }, [adminSites]);
 
+  const siteByUrlMap = useMemo(() => {
+    const map = new Map<string, StudentSiteItem>();
+    for (const site of adminSites) {
+      const normalized = normalizeHttpUrl(site.siteUrl).toLowerCase();
+      if (normalized && !map.has(normalized)) {
+        map.set(normalized, site);
+      }
+    }
+    return map;
+  }, [adminSites]);
+
   const filteredAdminSites = useMemo(() => {
+    const q = siteSearch.trim().toLowerCase();
     return adminSites.filter((s) => {
       const matchesStatus = statusFilter === 'הכל' || s.status === statusFilter;
       const matchesTag = tagFilter === 'הכל' || (s.tags || []).includes(tagFilter);
       const matchesFeatured = !onlyFeatured || s.isFeatured;
-      return matchesStatus && matchesTag && matchesFeatured;
+      if (!matchesStatus || !matchesTag || !matchesFeatured) return false;
+      if (!q) return true;
+      return (
+        s.title.toLowerCase().includes(q) ||
+        s.creators.join(', ').toLowerCase().includes(q) ||
+        s.grade.toLowerCase().includes(q) ||
+        s.siteUrl.toLowerCase().includes(q)
+      );
     });
-  }, [adminSites, statusFilter, tagFilter, onlyFeatured]);
+  }, [adminSites, statusFilter, tagFilter, onlyFeatured, siteSearch]);
 
   const promptCounts = useMemo(() => {
     return {
@@ -631,7 +670,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (siteForm.tags.length === 0) {
       setStatusMessage({
         type: 'error',
-        text: 'בחרו לפחות תווית אחת לאתר (משחק תחביב, חקר, מידע, חברה, מועצת תלמידים או מחשבים ורשת).',
+        text: 'בחרו לפחות תווית אחת לאתר מתוך רשימת התוויות.',
       });
       return;
     }
@@ -827,8 +866,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         : pendingCanvasSite?.className.trim() || "ג'-ד'";
     const primaryTag =
       target === 'siteForm'
-        ? siteForm.tags[0] || 'מידע'
-        : pendingCanvasSite?.tags[0] || 'משחק תחביב';
+        ? siteForm.tags[0] || 'כרזה ומידע'
+        : pendingCanvasSite?.tags[0] || 'משחקים';
 
     setIsGeneratingFormPreview(true);
     try {
@@ -869,8 +908,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         : pendingCanvasSite?.className.trim() || "ג'-ד'";
     const primaryTag =
       target === 'siteForm'
-        ? siteForm.tags[0] || 'מידע'
-        : pendingCanvasSite?.tags[0] || 'משחק תחביב';
+        ? siteForm.tags[0] || 'כרזה ומידע'
+        : pendingCanvasSite?.tags[0] || 'משחקים';
 
     setIsGeneratingFormPreview(true);
     if (target === 'canvasForm') {
@@ -1075,6 +1114,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setStatusMessage(null);
     try {
       await updateGamePromptInFirestore(prompt.id, {
+        creationType: prompt.creationType ?? prompt.wizardState?.creationType,
         promptName: prompt.promptName,
         gameName: prompt.gameName,
         creatorFirstName: prompt.creatorFirstName,
@@ -1088,7 +1128,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       await loadConsoleData();
       setStatusMessage({
         type: 'success',
-        text: `סטטוס הפרומפט "${prompt.promptName}" עודכן ל-"${nextStatus}".`,
+        text: `סטטוס ההפקה של "${prompt.promptName}" עודכן ל-"${nextStatus}".`,
       });
     } catch (err) {
       setStatusMessage({
@@ -1122,6 +1162,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setStatusMessage(null);
     try {
       await updateGamePromptInFirestore(prompt.id, {
+        creationType: prompt.creationType ?? prompt.wizardState?.creationType,
         promptName: prompt.promptName,
         gameName: prompt.gameName,
         creatorFirstName: prompt.creatorFirstName,
@@ -1140,7 +1181,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setStatusMessage({
         type: 'success',
         text: nextUrl
-          ? `הקישור לאתר נשמר בפרומפט "${prompt.promptName}".`
+          ? `הקישור לתוצר נשמר ב-"${prompt.promptName}" (${nextStatus}). כעת תוכלו להעבירו לשלב 2 לאישור.`
           : `הקישור הוסר מהפרומפט "${prompt.promptName}".`,
       });
     } catch (err) {
@@ -1156,10 +1197,18 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
   };
 
+  const handleOpenCreateAdminPrompt = () => {
+    setAdminPromptModalError(null);
+    setEditingAdminPrompt(null);
+    setAdminPromptForm({ ...EMPTY_ADMIN_PROMPT_FORM });
+    setPromptModalMode('create');
+  };
+
   const handleOpenEditAdminPrompt = (prompt: SavedGamePromptItem) => {
     setAdminPromptModalError(null);
     setEditingAdminPrompt(prompt);
     setAdminPromptForm({
+      creationType: prompt.creationType ?? prompt.wizardState?.creationType ?? 'game',
       promptName: prompt.promptName || '',
       gameName: prompt.gameName || '',
       creatorFirstName: prompt.creatorFirstName || '',
@@ -1169,14 +1218,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       promptText: prompt.promptText || '',
       isManualEdited: Boolean(prompt.isManualEdited),
     });
+    setPromptModalMode('edit');
   };
 
   const handleSaveAdminPromptEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAuthorized || !editingAdminPrompt) return;
+    if (!isAuthorized || !promptModalMode) return;
+    if (promptModalMode === 'edit' && !editingAdminPrompt) return;
 
     const cleanPromptName = adminPromptForm.promptName.trim().slice(0, 140);
-    const cleanGameName = adminPromptForm.gameName.trim().slice(0, 120);
+    const cleanGameName = (adminPromptForm.gameName.trim() || cleanPromptName).slice(0, 120);
     const cleanCreatorFirstName = sanitizeStudentDisplayName(
       adminPromptForm.creatorFirstName
     ).slice(0, 35);
@@ -1189,7 +1240,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       return;
     }
     if (!cleanGameName) {
-      setAdminPromptModalError('אנא הזינו את שם המשחק.');
+      setAdminPromptModalError('אנא הזינו את שם היצירה / האתר.');
       return;
     }
     if (!cleanCreatorFirstName) {
@@ -1219,40 +1270,75 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       normalizedSiteUrl = normalized;
     }
 
-    const textChanged = cleanPromptText !== editingAdminPrompt.promptText.trim();
-    const nextIsManualEdited = adminPromptForm.isManualEdited || textChanged;
+    const resolvedStatus: PromptProductionStatus =
+      normalizedSiteUrl && adminPromptForm.productionStatus === 'ממתין'
+        ? 'הופק'
+        : adminPromptForm.productionStatus;
 
     setIsWorking(true);
     setAdminPromptModalError(null);
     setStatusMessage(null);
     try {
-      await updateGamePromptInFirestore(editingAdminPrompt.id, {
-        promptName: cleanPromptName,
-        gameName: cleanGameName,
-        creatorFirstName: cleanCreatorFirstName,
-        className: cleanClassName,
-        promptText: cleanPromptText,
-        productionStatus: adminPromptForm.productionStatus,
-        createdSiteUrl: normalizedSiteUrl,
-        isManualEdited: nextIsManualEdited,
-        wizardState: editingAdminPrompt.wizardState,
-      });
+      if (promptModalMode === 'create') {
+        if (!user?.uid || !userEmail) {
+          throw new Error('נדרשת התחברות עם חשבון Google מאומת כדי ליצור פרומפט.');
+        }
+        await createGamePromptInFirestore(user.uid, userEmail, {
+          creationType: adminPromptForm.creationType,
+          promptName: cleanPromptName,
+          gameName: cleanGameName,
+          creatorFirstName: cleanCreatorFirstName,
+          className: cleanClassName,
+          promptText: cleanPromptText,
+          productionStatus: resolvedStatus,
+          createdSiteUrl: normalizedSiteUrl,
+          isManualEdited: true,
+        });
+        await loadConsoleData();
+        setPromptModalMode(null);
+        setEditingAdminPrompt(null);
+        setStatusMessage({
+          type: 'success',
+          text: `הפרומפט החדש "${cleanPromptName}" נוסף למאגר (שלב 1)! כעת ניתן להפיק ממנו אתר ולהעבירו לאישור.`,
+        });
+      } else if (editingAdminPrompt) {
+        const textChanged = cleanPromptText !== editingAdminPrompt.promptText.trim();
+        const nextIsManualEdited = adminPromptForm.isManualEdited || textChanged;
+        await updateGamePromptInFirestore(editingAdminPrompt.id, {
+          creationType: adminPromptForm.creationType,
+          promptName: cleanPromptName,
+          gameName: cleanGameName,
+          creatorFirstName: cleanCreatorFirstName,
+          className: cleanClassName,
+          promptText: cleanPromptText,
+          productionStatus: resolvedStatus,
+          createdSiteUrl: normalizedSiteUrl,
+          isManualEdited: nextIsManualEdited,
+          wizardState: editingAdminPrompt.wizardState
+            ? {
+                ...editingAdminPrompt.wizardState,
+                creationType: adminPromptForm.creationType,
+              }
+            : undefined,
+        });
 
-      setPromptUrlDrafts((prev) => ({
-        ...prev,
-        [editingAdminPrompt.id]: normalizedSiteUrl,
-      }));
-      await loadConsoleData();
-      setEditingAdminPrompt(null);
-      setStatusMessage({
-        type: 'success',
-        text: `הפרומפט "${cleanPromptName}" ופרטיו המזהים נשמרו בהצלחה.`,
-      });
+        setPromptUrlDrafts((prev) => ({
+          ...prev,
+          [editingAdminPrompt.id]: normalizedSiteUrl,
+        }));
+        await loadConsoleData();
+        setPromptModalMode(null);
+        setEditingAdminPrompt(null);
+        setStatusMessage({
+          type: 'success',
+          text: `הפרומפט "${cleanPromptName}" ופרטיו המזהים נשמרו בהצלחה.`,
+        });
+      }
     } catch (err) {
       setAdminPromptModalError(
         err instanceof Error && !err.message.startsWith('{')
           ? err.message
-          : 'שמירת השינויים בפרומפט נכשלה. בדקו את השדות ונסו שוב.'
+          : 'שמירת הפרומפט נכשלה. בדקו את השדות ונסו שוב.'
       );
     } finally {
       setIsWorking(false);
@@ -1402,10 +1488,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       promptText?: string;
     }
   ) => {
-    if (!isSuperAdmin) return;
+    if (!isAuthorized) return;
     const resolvedTitle =
       (overrides?.title ?? prompt.gameName ?? prompt.promptName ?? '').trim() ||
-      'משחק חדש';
+      'יצירה חדשה';
     const resolvedCreator =
       (overrides?.creatorFirstName ?? prompt.creatorFirstName ?? '').trim() || 'תלמיד';
     const resolvedClass = (overrides?.className ?? prompt.className ?? '').trim() || "ד'";
@@ -1478,7 +1564,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   const handleApproveAddCanvasSite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isSuperAdmin || !pendingCanvasSite) return;
+    if (!isAuthorized || !pendingCanvasSite) return;
 
     const cleanTitle = pendingCanvasSite.title.trim().slice(0, 120);
     const cleanCreator = sanitizeStudentDisplayName(
@@ -1561,6 +1647,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           : source.promptName;
 
       await updateGamePromptInFirestore(source.id, {
+        creationType: source.creationType ?? source.wizardState?.creationType,
         promptName: updatedPromptName,
         gameName: cleanTitle,
         creatorFirstName: cleanCreator,
@@ -1595,8 +1682,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setPendingCanvasSite(null);
       setStatusMessage({
         type: 'success',
-        text: `האתר "${cleanTitle}" עם פרטי היוצר ${cleanCreator} (${cleanClass}) נוסף בהצלחה לאתרים הממתינים לאישור!`,
-        actionLabel: 'צפה בממתינים לאישור',
+        text: `האתר "${cleanTitle}" עם פרטי היוצר ${cleanCreator} (${cleanClass}) עבר לשלב 2 (ממתינים לאישור)!`,
+        actionLabel: 'עבור לשלב 2: אישור האתר',
         onAction: () => {
           setActiveTab('sites');
           setStatusFilter('ממתין');
@@ -1903,64 +1990,112 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     </span>
                   </div>
 
-                  {/* טאבים ראשיים נגללים בנוחות במובייל */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b-2 border-slate-200 pb-3">
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('sites')}
-                        className={`min-h-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg border-2 text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                          activeTab === 'sites'
-                            ? 'bg-slate-950 text-lime-300 border-slate-950'
-                            : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-950'
-                        }`}
-                      >
-                        <Globe className="w-4 h-4" aria-hidden="true" />
-                        <span>ניהול אתרי תלמידים ({adminSites.length})</span>
-                      </button>
-
+                  {/* ניווט דו-שלבי ברור: שלב 1 (פרומפטים והפקה) ← שלב 2 (בדיקה ואישור אתרים) */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b-2 border-slate-200 pb-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setActiveTab('prompts')}
-                        className={`min-h-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg border-2 text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        className={`min-h-10 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border-2 text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
                           activeTab === 'prompts'
                             ? 'bg-slate-950 text-pink-300 border-slate-950'
-                            : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-950'
+                            : 'bg-slate-100 text-slate-800 border-slate-300 hover:border-slate-950'
                         }`}
                       >
-                        <FileText className="w-4 h-4" aria-hidden="true" />
-                        <span>פרומטים בספרייה ({adminPrompts.length})</span>
+                        <span
+                          className={`w-5 h-5 rounded-md text-xs font-black inline-flex items-center justify-center shrink-0 ${
+                            activeTab === 'prompts'
+                              ? 'bg-pink-300 text-slate-950'
+                              : 'bg-slate-300 text-slate-900'
+                          }`}
+                        >
+                          1
+                        </span>
+                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>ניהול / הוספת פרומפטים ({adminPrompts.length})</span>
+                        {promptCounts.waiting > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 text-[11px] font-black">
+                            {promptCounts.waiting} להפקה
+                          </span>
+                        )}
                       </button>
+
+                      <ArrowLeft
+                        className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block"
+                        aria-hidden="true"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('sites')}
+                        className={`min-h-10 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border-2 text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
+                          activeTab === 'sites'
+                            ? 'bg-slate-950 text-lime-300 border-slate-950'
+                            : 'bg-slate-100 text-slate-800 border-slate-300 hover:border-slate-950'
+                        }`}
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-md text-xs font-black inline-flex items-center justify-center shrink-0 ${
+                            activeTab === 'sites'
+                              ? 'bg-lime-400 text-slate-950'
+                              : 'bg-slate-300 text-slate-900'
+                          }`}
+                        >
+                          2
+                        </span>
+                        <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>אישור וניהול אתרים ({adminSites.length})</span>
+                        {counts.pending > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[11px] font-black">
+                            {counts.pending} לאישור
+                          </span>
+                        )}
+                      </button>
+
+                      <span className="hidden xl:inline-block h-6 w-px bg-slate-200 mx-0.5" aria-hidden="true" />
 
                       <button
                         type="button"
                         onClick={() => setActiveTab('editors')}
-                        className={`min-h-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg border-2 text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
                           activeTab === 'editors'
                             ? 'bg-slate-950 text-cyan-300 border-slate-950'
-                            : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-950'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
                         }`}
                       >
-                        <Users className="w-4 h-4" aria-hidden="true" />
-                        <span>רשימת מורשים לעריכה ({editors.length})</span>
+                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>מורשים ({editors.length})</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setActiveTab('deploy')}
-                        className={`min-h-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg border-2 text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           activeTab === 'deploy'
                             ? 'bg-slate-950 text-amber-300 border-slate-950'
-                            : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-950'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
                         }`}
                       >
-                        <KeyRound className="w-4 h-4" aria-hidden="true" />
-                        <span>הגדרות פריסה ל-GitHub</span>
+                        <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>פריסה ל-GitHub</span>
                       </button>
                     </div>
 
+                    {activeTab === 'prompts' && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleOpenCreateAdminPrompt}
+                          className="min-h-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 border-slate-950 bg-pink-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-pink-200 cursor-pointer whitespace-nowrap"
+                        >
+                          <Plus className="w-4 h-4" aria-hidden="true" />
+                          <span>הוספת פרומפט חדש</span>
+                        </button>
+                      </div>
+                    )}
+
                     {activeTab === 'sites' && (
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <input
                           ref={csvInputRef}
                           type="file"
@@ -1972,7 +2107,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           type="button"
                           onClick={() => csvInputRef.current?.click()}
                           disabled={isWorking}
-                          className="min-h-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-slate-950 bg-cyan-300 text-slate-950 text-xs sm:text-sm font-extrabold hover:bg-cyan-200 cursor-pointer"
+                          className="min-h-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-slate-950 bg-cyan-300 text-slate-950 text-xs sm:text-sm font-extrabold hover:bg-cyan-200 cursor-pointer whitespace-nowrap"
                         >
                           <Upload className="w-4 h-4" aria-hidden="true" />
                           <span>ייבוא CSV</span>
@@ -1982,7 +2117,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           <button
                             type="button"
                             onClick={handleExportCsvBackup}
-                            className="min-h-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-slate-300 bg-white text-slate-800 text-xs sm:text-sm font-bold hover:border-slate-950 cursor-pointer"
+                            className="min-h-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs sm:text-sm font-bold hover:border-slate-950 cursor-pointer whitespace-nowrap"
                           >
                             <Download className="w-4 h-4" aria-hidden="true" />
                             <span>גיבוי CSV</span>
@@ -1992,25 +2127,42 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         <button
                           type="button"
                           onClick={handleOpenAddSite}
-                          className="min-h-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-lime-300 cursor-pointer"
+                          className="min-h-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-lime-300 cursor-pointer whitespace-nowrap"
                         >
                           <Plus className="w-4 h-4" aria-hidden="true" />
-                          <span>הוספת אתר חדש</span>
+                          <span>הוספת אתר ישירות</span>
                         </button>
                       </div>
                     )}
                   </div>
 
-                  {/* תוכן טאב אתרי תלמידים */}
+                  {/* שלב 2: תוכן טאב בדיקה ואישור אתרים לפורטל */}
                   {activeTab === 'sites' && (
                     <div className="space-y-4">
-                      {/* סינון לפי סטטוס + תווית + נבחרים */}
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl border border-lime-400 bg-lime-50/70 text-slate-900 text-xs sm:text-sm">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                          <span>
+                            <strong>שלב 2 · בדיקה ואישור אתרים:</strong> פתחו את האתר לבדיקה, ודאו תמונת שער, ולחצו על <strong>&quot;אשר לפרסום&quot;</strong> כדי להציגו בפורטל.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('prompts')}
+                          className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:border-slate-950 cursor-pointer whitespace-nowrap"
+                        >
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>חזור לשלב 1: פרומפטים</span>
+                        </button>
+                      </div>
+
+                      {/* סינון לפי סטטוס + חיפוש + תווית + נבחרים */}
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
                           {(
                             [
-                              { id: 'הכל', label: `הכל (${counts.all})` },
                               { id: 'ממתין', label: `ממתינים לאישור (${counts.pending})` },
+                              { id: 'הכל', label: `הכל (${counts.all})` },
                               { id: 'מאושר', label: `מאושרים (${counts.approved})` },
                               { id: 'נדחה', label: `נדחו (${counts.rejected})` },
                             ] as const
@@ -2022,7 +2174,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               className={`px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
                                 statusFilter === tab.id
                                   ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'
+                                  : tab.id === 'ממתין' && counts.pending > 0
+                                    ? 'bg-amber-100 text-amber-950 border-amber-300 hover:border-amber-500'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'
                               }`}
                             >
                               {tab.label}
@@ -2031,11 +2185,26 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                          <div className="relative w-full sm:w-52">
+                            <Search
+                              className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none"
+                              aria-hidden="true"
+                            />
+                            <input
+                              type="search"
+                              value={siteSearch}
+                              onChange={(e) => setSiteSearch(e.target.value)}
+                              placeholder="חיפוש אתר, יוצר, שכבה..."
+                              aria-label="חיפוש באתרי התלמידים"
+                              className="w-full min-h-8 ps-8 pe-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-normal focus:outline-none focus:border-slate-950"
+                            />
+                          </div>
+
                           <select
                             aria-label="סינון לפי תווית"
                             value={tagFilter}
                             onChange={(e) => setTagFilter(e.target.value as TagFilter)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 cursor-pointer"
+                            className="min-h-8 px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 cursor-pointer"
                           >
                             <option value="הכל">כל התוויות</option>
                             {SITE_TAGS.map((tag) => (
@@ -2048,7 +2217,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setOnlyFeatured((prev) => !prev)}
-                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
+                            className={`min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-lg border transition-colors cursor-pointer ${
                               onlyFeatured
                                 ? 'bg-amber-300 text-slate-950 border-slate-950'
                                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'
@@ -2058,7 +2227,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               className={`w-3.5 h-3.5 ${onlyFeatured ? 'fill-slate-950' : ''}`}
                               aria-hidden="true"
                             />
-                            <span>נבחרים בלבד ({counts.featured})</span>
+                            <span className="tabular-nums">נבחרים ({counts.featured})</span>
                           </button>
 
                           {counts.missingImage > 0 && (
@@ -2067,7 +2236,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                 type="button"
                                 disabled={isWorking}
                                 onClick={requestBatchGenerateMissingPreviews}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-400 bg-indigo-50 text-indigo-950 font-extrabold hover:bg-indigo-100 cursor-pointer disabled:opacity-60"
+                                className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-indigo-400 bg-indigo-50 text-indigo-950 font-extrabold hover:bg-indigo-100 cursor-pointer disabled:opacity-60 tabular-nums"
                               >
                                 <ImagePlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 <span>השלם תמונות לחסרים ({counts.missingImage})</span>
@@ -2177,10 +2346,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             <div className="sm:col-span-2 p-3.5 rounded-xl border border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
                               <div className="sm:col-span-5 aspect-video rounded-lg overflow-hidden border border-slate-950 bg-slate-900">
                                 <SitePreviewMedia
-                                  title={siteForm.title.trim() || 'שם האתר או המשחק'}
+                                  title={siteForm.title.trim() || 'שם האתר או היצירה'}
                                   creatorsText={parseCreatorsList(siteForm.creatorsText).join(', ')}
                                   grade={siteForm.grade}
-                                  primaryTag={siteForm.tags[0] || 'מידע'}
+                                  primaryTag={siteForm.tags[0] || 'כרזה ומידע'}
                                   siteUrl={siteForm.siteUrl}
                                   imageUrl={siteForm.imageUrl}
                                   variant="admin-preview"
@@ -2400,172 +2569,257 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           {filteredAdminSites.map((s) => {
                             const hasSavedImage = Boolean(s.imageUrl.trim());
                             const isPreviewBusy = previewActionSiteId === s.id;
+                            const isSiteExpanded = expandedSiteId === s.id;
                             return (
-                            <div
-                              key={s.id}
-                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-400 transition-colors"
-                            >
-                              <div className="flex items-start gap-3 min-w-0 flex-1">
-                                <div className="w-28 aspect-video rounded-lg overflow-hidden border border-slate-950 bg-slate-900 shrink-0">
-                                  <SitePreviewMedia
-                                    title={s.title}
-                                    creatorsText={s.creators.join(', ')}
-                                    grade={s.grade}
-                                    primaryTag={s.tags[0] || s.category}
-                                    siteUrl={s.siteUrl}
-                                    imageUrl={s.imageUrl}
-                                    variant="compact"
-                                  />
-                                </div>
-                                <div className="min-w-0 space-y-1 flex-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-display font-bold text-slate-950">
-                                      {s.title}
-                                    </span>
-                                    <span
-                                      className={`text-xs font-extrabold px-2 py-0.5 rounded ${
-                                        s.status === 'מאושר'
-                                          ? 'bg-emerald-100 text-emerald-900'
-                                          : s.status === 'נדחה'
-                                            ? 'bg-rose-100 text-rose-900'
-                                            : 'bg-amber-100 text-amber-900'
-                                      }`}
-                                    >
-                                      סטטוס: {s.status}
-                                    </span>
-                                    {s.isFeatured && (
-                                      <span className="inline-flex items-center gap-1 text-xs font-extrabold px-2 py-0.5 rounded bg-amber-300 text-slate-950">
-                                        <Star className="w-3 h-3 fill-slate-950" aria-hidden="true" />
-                                        <span>נבחר</span>
-                                      </span>
+                              <div
+                                key={s.id}
+                                className={`p-3.5 rounded-xl border transition-colors ${
+                                  isSiteExpanded
+                                    ? 'border-slate-950 bg-slate-50/70 shadow-xs'
+                                    : 'border-slate-200 bg-white hover:border-slate-400'
+                                }`}
+                              >
+                                {/* תצוגת מידע בלבד כברירת מחדל */}
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                                    <div className="w-24 aspect-video rounded-lg overflow-hidden border border-slate-950 bg-slate-900 shrink-0">
+                                      <SitePreviewMedia
+                                        title={s.title}
+                                        creatorsText={s.creators.join(', ')}
+                                        grade={s.grade}
+                                        primaryTag={s.tags[0] || s.category}
+                                        siteUrl={s.siteUrl}
+                                        imageUrl={s.imageUrl}
+                                        variant="compact"
+                                      />
+                                    </div>
+                                    <div className="min-w-0 space-y-1 flex-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-display font-bold text-slate-950">
+                                          {s.title}
+                                        </span>
+                                        <span
+                                          className={`text-xs font-extrabold px-2 py-0.5 rounded ${
+                                            s.status === 'מאושר'
+                                              ? 'bg-emerald-100 text-emerald-900'
+                                              : s.status === 'נדחה'
+                                                ? 'bg-rose-100 text-rose-900'
+                                                : 'bg-amber-100 text-amber-900'
+                                          }`}
+                                        >
+                                          סטטוס: {s.status}
+                                        </span>
+                                        {s.isFeatured && (
+                                          <span className="inline-flex items-center gap-1 text-xs font-extrabold px-2 py-0.5 rounded bg-amber-300 text-slate-950">
+                                            <Star className="w-3 h-3 fill-slate-950" aria-hidden="true" />
+                                            <span>נבחר</span>
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-xs text-slate-600">
+                                        יוצרים: {s.creators.join(', ')} · שכבת {s.grade} · תוויות:{' '}
+                                        {(s.tags.length > 0 ? s.tags : [s.category]).join(', ')}
+                                      </div>
+                                      <div
+                                        dir="ltr"
+                                        className="text-xs font-mono text-slate-500 truncate max-w-md"
+                                      >
+                                        {s.siteUrl}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    aria-expanded={isSiteExpanded}
+                                    onClick={() =>
+                                      setExpandedSiteId(isSiteExpanded ? null : s.id)
+                                    }
+                                    className={`min-h-9 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                                      isSiteExpanded
+                                        ? 'border-slate-950 bg-slate-950 text-lime-300'
+                                        : 'border-slate-300 bg-slate-50 text-slate-900 hover:border-slate-950 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    <span>{isSiteExpanded ? 'סגור פרטים' : 'פרטים ופעולות'}</span>
+                                    {isSiteExpanded ? (
+                                      <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
                                     )}
-                                    <span
-                                      className={`text-xs font-bold ${
-                                        hasSavedImage ? 'text-emerald-700' : 'text-indigo-700'
-                                      }`}
-                                    >
-                                      · {hasSavedImage ? 'תמונה שמורה' : 'תצוגה אוטומטית (ללא תמונה שמורה)'}
-                                    </span>
-                                  </div>
-                                  <div className="text-xs text-slate-600">
-                                    יוצרים: {s.creators.join(', ')} · שכבת {s.grade} · תוויות:{' '}
-                                    {(s.tags.length > 0 ? s.tags : [s.category]).join(', ')}
-                                  </div>
-                                  <div
-                                    dir="ltr"
-                                    className="text-xs font-mono text-slate-500 truncate max-w-md"
-                                  >
-                                    {s.siteUrl}
-                                  </div>
+                                  </button>
                                 </div>
+
+                                {/* מגירת פרטים ופעולות — נפתחת לפי בקשה */}
+                                {isSiteExpanded && (
+                                  <div className="mt-3 pt-3 border-t border-slate-200 space-y-3">
+                                    <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 space-y-1.5">
+                                      <div>
+                                        <span className="font-bold text-slate-900">תיאור האתר: </span>
+                                        <span>{s.description}</span>
+                                      </div>
+                                      {s.creatorNote && (
+                                        <div>
+                                          <span className="font-bold text-slate-900">כמה מילים מאת היוצר: </span>
+                                          <span>{s.creatorNote}</span>
+                                        </div>
+                                      )}
+                                      <div
+                                        className={`font-bold ${
+                                          hasSavedImage ? 'text-emerald-700' : 'text-indigo-700'
+                                        }`}
+                                      >
+                                        תמונת שער:{' '}
+                                        {hasSavedImage
+                                          ? 'שמורה בענן'
+                                          : 'תצוגת נושא אוטומטית (ללא תמונה שמורה)'}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <a
+                                          href={s.siteUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:bg-slate-100 whitespace-nowrap shrink-0"
+                                        >
+                                          <span>בדיקת האתר</span>
+                                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                        </a>
+
+                                        {s.status !== 'מאושר' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => requestChangeSiteStatus(s, 'מאושר')}
+                                            className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-md bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700 cursor-pointer whitespace-nowrap shrink-0"
+                                          >
+                                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                            <span>אשר לפרסום</span>
+                                          </button>
+                                        )}
+
+                                        {s.status === 'מאושר' ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => requestChangeSiteStatus(s, 'ממתין')}
+                                            className="min-h-8 px-2.5 py-1 rounded-md border border-amber-400 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100 cursor-pointer whitespace-nowrap shrink-0"
+                                          >
+                                            העבר להמתנה
+                                          </button>
+                                        ) : (
+                                          s.status !== 'נדחה' && (
+                                            <button
+                                              type="button"
+                                              onClick={() => requestChangeSiteStatus(s, 'נדחה')}
+                                              className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-300 bg-rose-50 text-rose-800 text-xs font-bold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
+                                            >
+                                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                              <span>דחה</span>
+                                            </button>
+                                          )
+                                        )}
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {!hasSavedImage && (
+                                          <button
+                                            type="button"
+                                            disabled={isWorking || isPreviewBusy}
+                                            onClick={() => handleQuickGenerateAndSaveSitePreview(s)}
+                                            className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-300 bg-indigo-50 text-indigo-950 text-xs font-bold hover:bg-indigo-100 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                                          >
+                                            <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                                            <span>{isPreviewBusy ? 'שומר תמונה...' : 'צור ושמור תמונה'}</span>
+                                          </button>
+                                        )}
+
+                                        <button
+                                          type="button"
+                                          onClick={() => requestToggleFeatured(s)}
+                                          className={`min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                                            s.isFeatured
+                                              ? 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200'
+                                              : 'border-slate-300 bg-white text-slate-700 hover:bg-amber-50'
+                                          }`}
+                                        >
+                                          <Star
+                                            className={`w-3.5 h-3.5 ${s.isFeatured ? 'fill-amber-500 text-amber-600' : ''}`}
+                                            aria-hidden="true"
+                                          />
+                                          <span>{s.isFeatured ? 'הסר מנבחרים' : 'נבחר'}</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenEditSite(s)}
+                                          aria-label={`עריכת ${s.title}`}
+                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>עריכה</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => requestDeleteSite(s)}
+                                          aria-label={`מחיקת ${s.title}`}
+                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>מחיקה</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
-
-                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                {!hasSavedImage && (
-                                  <button
-                                    type="button"
-                                    disabled={isWorking || isPreviewBusy}
-                                    onClick={() => handleQuickGenerateAndSaveSitePreview(s)}
-                                    className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-950 bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-                                  >
-                                    <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>{isPreviewBusy ? 'שומר תמונה...' : 'צור ושמור תמונה'}</span>
-                                  </button>
-                                )}
-
-                                <a
-                                  href={s.siteUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 text-slate-800 text-xs font-bold hover:bg-slate-100 whitespace-nowrap shrink-0"
-                                >
-                                  <span>בדיקת האתר</span>
-                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                </a>
-
-                                <button
-                                  type="button"
-                                  onClick={() => requestToggleFeatured(s)}
-                                  className={`min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                                    s.isFeatured
-                                      ? 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200'
-                                      : 'border-slate-300 bg-white text-slate-700 hover:bg-amber-50'
-                                  }`}
-                                >
-                                  <Star
-                                    className={`w-3 h-3 ${s.isFeatured ? 'fill-amber-500 text-amber-600' : ''}`}
-                                    aria-hidden="true"
-                                  />
-                                  <span>{s.isFeatured ? 'הסר מנבחרים' : 'סמן כנבחר'}</span>
-                                </button>
-
-                                {s.status !== 'מאושר' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => requestChangeSiteStatus(s, 'מאושר')}
-                                    className="min-h-8 px-2.5 py-1 rounded-md bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    אשר לפרסום
-                                  </button>
-                                )}
-                                {s.status === 'מאושר' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => requestChangeSiteStatus(s, 'ממתין')}
-                                    className="min-h-8 px-2.5 py-1 rounded-md border border-amber-400 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    העבר להמתנה
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditSite(s)}
-                                  aria-label={`עריכת ${s.title}`}
-                                  className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>עריכה</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => requestDeleteSite(s)}
-                                  aria-label={`מחיקת ${s.title}`}
-                                  className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>מחיקה</span>
-                                </button>
-                              </div>
-                            </div>
-                          );
+                            );
                           })}
                         </div>
                       )}
                     </div>
                   )}
 
-                  {/* תוכן טאב פרומטים מהמחולל (צפייה בכל פרומטי התלמידים) */}
+                  {/* שלב 1: תוכן טאב ניהול והוספת פרומפטים והפקת אתר */}
                   {activeTab === 'prompts' && (
                     <div className="space-y-4">
-                      {isSuperAdmin && (
-                        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl border-2 border-indigo-300 bg-indigo-50/80 text-indigo-950 text-xs sm:text-sm">
-                          <div className="flex items-center gap-2">
-                            <ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0" aria-hidden="true" />
-                            <span>
-                              <strong>סופר אדמין פעיל</strong> ({' '}
-                              <span dir="ltr" className="font-mono font-bold">
-                                {SUPER_ADMIN_EMAIL}
-                              </span>{' '}
-                              ) — פתיחה ישירה של <strong>Gemini Canvas</strong> בחשבון זה והוספת התוצר לממתינים לאישור.
-                            </span>
+                      {/* פס הנחיה דו-שלבי + קפיצה לשלב 2 */}
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 rounded-xl border border-indigo-300 bg-indigo-50/75 text-indigo-950 text-xs sm:text-sm">
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                          <Sparkles className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" aria-hidden="true" />
+                          <div className="space-y-0.5">
+                            <div>
+                              <strong>שלב 1 · ניהול והוספת פרומפטים והפקת אתר:</strong> הוסיפו פרומפט חדש או בחרו פרומפט תלמיד, הפיקו ממנו אתר והדביקו קישור, ולאחר מכן לחצו <strong>&quot;העבר לשלב 2 (אישור אתר)&quot;</strong>.
+                            </div>
+                            {isSuperAdmin && (
+                              <div className="text-xs text-indigo-900/90">
+                                סופר אדמין פעיל (<span dir="ltr" className="font-mono font-bold">{SUPER_ADMIN_EMAIL}</span>) — פתיחה ישירה של <strong>Gemini Canvas</strong> להפקת הקוד.
+                              </div>
+                            )}
                           </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {counts.pending > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveTab('sites');
+                                setStatusFilter('ממתין');
+                              }}
+                              className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-amber-500 bg-amber-300 text-slate-950 text-xs font-extrabold hover:bg-amber-200 cursor-pointer whitespace-nowrap tabular-nums"
+                            >
+                              <span>עבור לשלב 2 ({counts.pending} ממתינים)</span>
+                              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
                           <GuideInfoButton
                             sectionId="admin-prompts-canvas"
                             onOpenGuide={onOpenGuide}
-                            label="הסבר על ניהול פרומפטים ו-Gemini Canvas"
+                            label="הסבר על שלב 1: ניהול פרומפטים ו-Gemini Canvas"
                           />
                         </div>
-                      )}
+                      </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
@@ -2600,7 +2854,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             type="search"
                             value={promptSearch}
                             onChange={(e) => setPromptSearch(e.target.value)}
-                            placeholder="חיפוש לפי תלמיד, כיתה, משחק או מייל..."
+                            placeholder="חיפוש לפי תלמיד, כיתה, יצירה או מייל..."
                             aria-label="חיפוש בפרומטי התלמידים"
                             className="w-full min-h-9 ps-9 pe-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:border-slate-950"
                           />
@@ -2612,16 +2866,26 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           טוען פרומטים מ-Firestore...
                         </div>
                       ) : filteredAdminPrompts.length === 0 ? (
-                        <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-sm text-slate-500">
-                          {adminPrompts.length === 0
-                            ? 'עדיין לא נשמרו פרומטים מהמחולל ב-Firestore.'
-                            : 'לא נמצאו פרומטים התואמים לחיפוש או לסינון שנבחר.'}
+                        <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-sm text-slate-600 space-y-3">
+                          <p>
+                            {adminPrompts.length === 0
+                              ? 'עדיין לא נשמרו פרומטים במאגר. אפשר להוסיף פרומפט חדש כאן או ליצור דרך מחולל קסם.'
+                              : 'לא נמצאו פרומטים התואמים לחיפוש או לסינון שנבחר.'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleOpenCreateAdminPrompt}
+                            className="min-h-9 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg border-2 border-slate-950 bg-pink-300 text-slate-950 text-xs font-extrabold hover:bg-pink-200 cursor-pointer"
+                          >
+                            <Plus className="w-4 h-4" aria-hidden="true" />
+                            <span>הוספת פרומפט חדש</span>
+                          </button>
                         </div>
                       ) : (
                         <div className="space-y-3">
                           {/* סרגל בחירה מרובה ומחיקה */}
-                          <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50">
-                            <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer select-none min-h-9">
+                          <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                            <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer select-none min-h-8">
                               <input
                                 type="checkbox"
                                 checked={allFilteredPromptsSelected}
@@ -2661,7 +2925,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                 </>
                               ) : (
                                 <span className="text-xs text-slate-500">
-                                  סמנו תיבות בכרטיסיות כדי למחוק כמה פרומטים יחד
+                                  סמנו תיבות כדי למחוק כמה פרומטים יחד
                                 </span>
                               )}
                             </div>
@@ -2672,256 +2936,306 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             const isSelected = selectedPromptIdSet.has(prompt.id);
                             const urlDraft =
                               promptUrlDrafts[prompt.id] ?? prompt.createdSiteUrl ?? '';
+                            const normalizedSavedUrl = normalizeHttpUrl(
+                              prompt.createdSiteUrl || ''
+                            ).toLowerCase();
+                            const linkedSite = normalizedSavedUrl
+                              ? siteByUrlMap.get(normalizedSavedUrl)
+                              : undefined;
                             const createdLabel = formatPromptDateTime(prompt.createdAt);
                             const updatedLabel = formatPromptDateTime(
                               prompt.updatedAt || prompt.createdAt
                             );
+                            const trackLabel = getCreationTrackConfig(
+                              prompt.creationType ?? prompt.wizardState?.creationType
+                            ).shortLabel;
                             return (
                               <div
                                 key={prompt.id}
-                                className={`p-3.5 sm:p-4 rounded-xl border space-y-2.5 transition-colors ${
+                                className={`p-3.5 sm:p-4 rounded-xl border transition-colors ${
                                   isSelected
                                     ? 'border-rose-400 bg-rose-50/40'
-                                    : 'border-slate-200 bg-white hover:border-slate-400'
+                                    : isExpanded
+                                      ? 'border-slate-950 bg-slate-50/70 shadow-xs'
+                                      : 'border-slate-200 bg-white hover:border-slate-400'
                                 }`}
                               >
-                                {/* שורה 1: כותרת, סטטוס ופרטים מזהים + תאריכים לרוחב מלא */}
-                                <div className="flex items-start gap-2.5 min-w-0">
-                                  <label
-                                    className="min-w-8 min-h-8 -ms-1 flex items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer shrink-0"
-                                    title={`סימון "${prompt.promptName}" למחיקה`}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={isSelected}
-                                      onChange={() => toggleSelectPrompt(prompt.id)}
-                                      aria-label={`סימון הפרומפט ${prompt.promptName} למחיקה`}
-                                      className="w-4 h-4 accent-rose-600 rounded cursor-pointer"
-                                    />
-                                  </label>
+                                {/* תצוגת מידע בלבד כברירת מחדל */}
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                    <label
+                                      className="min-w-8 min-h-8 -ms-1 flex items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer shrink-0"
+                                      title={`סימון "${prompt.promptName}" למחיקה`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        onChange={() => toggleSelectPrompt(prompt.id)}
+                                        aria-label={`סימון הפרומפט ${prompt.promptName} למחיקה`}
+                                        className="w-4 h-4 accent-rose-600 rounded cursor-pointer"
+                                      />
+                                    </label>
 
-                                  <div className="flex-1 min-w-0 space-y-1">
-                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                    <div className="flex-1 min-w-0 space-y-1">
                                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                                         <span className="font-display text-sm sm:text-base font-extrabold text-slate-950 truncate max-w-full">
                                           {prompt.promptName}
                                         </span>
                                         <span
-                                          className={`text-xs font-extrabold whitespace-nowrap shrink-0 ${
+                                          className={`text-xs font-extrabold px-2 py-0.5 rounded whitespace-nowrap shrink-0 ${
                                             prompt.productionStatus === 'הופק'
-                                              ? 'text-emerald-800'
-                                              : 'text-amber-800'
+                                              ? 'bg-emerald-100 text-emerald-900'
+                                              : 'bg-amber-100 text-amber-900'
                                           }`}
                                         >
-                                          · סטטוס: {prompt.productionStatus}
+                                          הפקה: {prompt.productionStatus}
                                         </span>
-                                        {prompt.isManualEdited && (
-                                          <span className="text-xs font-bold text-cyan-800 whitespace-nowrap shrink-0">
-                                            · נערך ידנית
+                                        {linkedSite && (
+                                          <span
+                                            className={`text-xs font-extrabold px-2 py-0.5 rounded whitespace-nowrap shrink-0 ${
+                                              linkedSite.status === 'מאושר'
+                                                ? 'bg-cyan-100 text-cyan-950'
+                                                : linkedSite.status === 'נדחה'
+                                                  ? 'bg-rose-100 text-rose-900'
+                                                  : 'bg-indigo-100 text-indigo-950'
+                                            }`}
+                                          >
+                                            שלב 2: {linkedSite.status}
                                           </span>
                                         )}
                                       </div>
 
-                                      <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 tabular-nums shrink-0">
-                                        <span>נוצר: {createdLabel}</span>
+                                      <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                        <span>
+                                          סוג: <strong className="text-indigo-900">{trackLabel}</strong>
+                                        </span>
                                         <span aria-hidden="true">·</span>
-                                        <span>עודכן: {updatedLabel}</span>
+                                        <span>
+                                          יוצר: <strong className="text-slate-900">{prompt.creatorFirstName}</strong>
+                                        </span>
+                                        <span aria-hidden="true">·</span>
+                                        <span>כיתה: {prompt.className}</span>
+                                        {prompt.gameName.trim() !== prompt.promptName.trim() && (
+                                          <>
+                                            <span aria-hidden="true">·</span>
+                                            <span>תוצר: {prompt.gameName}</span>
+                                          </>
+                                        )}
+                                        {prompt.createdSiteUrl && (
+                                          <>
+                                            <span aria-hidden="true">·</span>
+                                            <span className="font-bold text-cyan-800">כולל קישור לתוצר</span>
+                                          </>
+                                        )}
                                       </div>
                                     </div>
-
-                                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                      <span>
-                                        סוג:{' '}
-                                        <strong className="text-indigo-900">
-                                          {getCreationTrackConfig(
-                                            prompt.creationType ?? prompt.wizardState?.creationType
-                                          ).shortLabel}
-                                        </strong>
-                                      </span>
-                                      <span aria-hidden="true">·</span>
-                                      <span>
-                                        יוצר: <strong className="text-slate-900">{prompt.creatorFirstName}</strong>
-                                      </span>
-                                      <span aria-hidden="true">·</span>
-                                      <span>כיתה: {prompt.className}</span>
-                                      {prompt.gameName.trim() !== prompt.promptName.trim() && (
-                                        <>
-                                          <span aria-hidden="true">·</span>
-                                          <span>תוצר: {prompt.gameName}</span>
-                                        </>
-                                      )}
-                                      {prompt.ownerEmail && (
-                                        <>
-                                          <span aria-hidden="true">·</span>
-                                          <span dir="ltr" className="font-mono text-slate-500">
-                                            {prompt.ownerEmail}
-                                          </span>
-                                        </>
-                                      )}
-                                    </div>
                                   </div>
-                                </div>
-
-                                {/* שורה 2: כפתורי פעולה מסודרים לרוחב הכרטיס */}
-                                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-                                  {isSuperAdmin && (
-                                    <a
-                                      href={GEMINI_CANVAS_SUPER_ADMIN_URL}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={() => void handleLaunchGeminiCanvas(prompt)}
-                                      aria-label={`העתקת הפרומפט ופתיחה ב-Gemini Canvas עבור ${prompt.promptName}`}
-                                      className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-950 bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700 cursor-pointer whitespace-nowrap shrink-0"
-                                    >
-                                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                                      <span>
-                                        {canvasLaunchedPromptId === prompt.id
-                                          ? 'הועתק ונפתח ב-Canvas'
-                                          : 'Gemini Canvas'}
-                                      </span>
-                                    </a>
-                                  )}
-
-                                  {isSuperAdmin && (
-                                    <button
-                                      type="button"
-                                      disabled={isWorking}
-                                      onClick={() => openPendingCanvasSiteModal(prompt)}
-                                      aria-label={`הוספת אתר עבור ${prompt.promptName} לאתרים הממתינים לאישור`}
-                                      className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-amber-700 bg-amber-300 text-slate-950 text-xs font-extrabold hover:bg-amber-200 cursor-pointer whitespace-nowrap shrink-0"
-                                    >
-                                      <PlusCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                                      <span>הוסף לממתינים</span>
-                                    </button>
-                                  )}
 
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenEditAdminPrompt(prompt)}
-                                    aria-label={`עריכת פרומפט ופרטים מזהים של ${prompt.promptName}`}
-                                    className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-950 bg-cyan-300 text-slate-950 text-xs font-extrabold hover:bg-cyan-200 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>עריכת פרומפט</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
+                                    aria-expanded={isExpanded}
                                     onClick={() =>
                                       setExpandedPromptId(isExpanded ? null : prompt.id)
                                     }
-                                    className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 text-slate-800 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>{isExpanded ? 'הסתר טקסט' : 'הצג פרומפט'}</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopyAdminPrompt(prompt)}
-                                    className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    {copiedPromptId === prompt.id ? (
-                                      <>
-                                        <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                                        <span>הועתק</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                                        <span>העתק</span>
-                                      </>
-                                    )}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDownloadAdminPrompt(prompt)}
-                                    className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>TXT</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={isWorking}
-                                    onClick={() => handleToggleAdminPromptStatus(prompt)}
-                                    className={`min-h-8 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                                      prompt.productionStatus === 'הופק'
-                                        ? 'border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                    className={`min-h-9 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                                      isExpanded
+                                        ? 'border-slate-950 bg-slate-950 text-pink-300'
+                                        : 'border-slate-300 bg-slate-50 text-slate-900 hover:border-slate-950 hover:bg-slate-100'
                                     }`}
                                   >
-                                    {prompt.productionStatus === 'הופק'
-                                      ? 'סמן כממתין'
-                                      : 'סמן כהופק'}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={isWorking}
-                                    onClick={() => requestDeleteAdminPrompt(prompt)}
-                                    className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>מחיקה</span>
-                                  </button>
-                                </div>
-
-                                {/* שורה 3: שדה קישור לאתר שנוצר */}
-                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-slate-100">
-                                  <label
-                                    htmlFor={`admin-prompt-url-${prompt.id}`}
-                                    className="text-xs font-bold text-slate-700 shrink-0"
-                                  >
-                                    קישור לאתר שנוצר:
-                                  </label>
-                                  <input
-                                    id={`admin-prompt-url-${prompt.id}`}
-                                    type="url"
-                                    dir="ltr"
-                                    maxLength={500}
-                                    value={urlDraft}
-                                    onChange={(e) =>
-                                      setPromptUrlDrafts((prev) => ({
-                                        ...prev,
-                                        [prompt.id]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="https://sites.google.com/..."
-                                    className="flex-1 min-h-8 px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 text-xs font-mono focus:outline-none focus:border-slate-950"
-                                  />
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      disabled={isWorking}
-                                      onClick={() => handleSaveAdminPromptSiteUrl(prompt)}
-                                      className="min-h-8 px-3 py-1 rounded-md border border-slate-950 bg-lime-400 text-slate-950 text-xs font-extrabold hover:bg-lime-300 cursor-pointer"
-                                    >
-                                      שמור קישור
-                                    </button>
-                                    {prompt.createdSiteUrl && (
-                                      <a
-                                        href={prompt.createdSiteUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-cyan-500 bg-cyan-50 text-cyan-900 text-xs font-bold hover:bg-cyan-100"
-                                      >
-                                        <span>פתח אתר</span>
-                                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                      </a>
+                                    <span>{isExpanded ? 'סגור פרטים' : 'פרטים ופעולות'}</span>
+                                    {isExpanded ? (
+                                      <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
                                     )}
-                                  </div>
+                                  </button>
                                 </div>
 
+                                {/* מגירת פרטים ופעולות — נפתחת לפי בקשה */}
                                 {isExpanded && (
-                                  <pre
-                                    dir="rtl"
-                                    className="p-3 rounded-lg bg-slate-950 text-slate-100 text-xs whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto"
-                                  >
-                                    {prompt.promptText}
-                                  </pre>
+                                  <div className="mt-3 pt-3 border-t border-slate-200 space-y-3">
+                                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                                      <span>נוצר: {createdLabel}</span>
+                                      <span>עודכן: {updatedLabel}</span>
+                                      {prompt.ownerEmail && (
+                                        <span dir="ltr" className="font-mono text-slate-500">
+                                          {prompt.ownerEmail}
+                                        </span>
+                                      )}
+                                      {prompt.isManualEdited && (
+                                        <span className="font-bold text-cyan-800">נערך ידנית</span>
+                                      )}
+                                    </div>
+
+                                    <pre
+                                      dir="rtl"
+                                      className="p-3 rounded-lg bg-slate-950 text-slate-100 text-xs whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto"
+                                    >
+                                      {prompt.promptText}
+                                    </pre>
+
+                                    {/* שלב 1א + 1ב: הפקה וקישור לשלב 2 */}
+                                    <div className="flex flex-col lg:flex-row lg:items-center gap-2 pt-2 border-t border-slate-200">
+                                      <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-1.5 min-w-0">
+                                        {isSuperAdmin && (
+                                          <a
+                                            href={GEMINI_CANVAS_SUPER_ADMIN_URL}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={() => void handleLaunchGeminiCanvas(prompt)}
+                                            aria-label={`העתקת הפרומפט ופתיחה ב-Gemini Canvas עבור ${prompt.promptName}`}
+                                            className="min-h-8 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-indigo-950 bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700 cursor-pointer whitespace-nowrap shrink-0"
+                                          >
+                                            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                                            <span>
+                                              {canvasLaunchedPromptId === prompt.id
+                                                ? 'הועתק ונפתח ב-Canvas'
+                                                : '1א. הפקה ב-Canvas'}
+                                            </span>
+                                          </a>
+                                        )}
+
+                                        <input
+                                          id={`admin-prompt-url-${prompt.id}`}
+                                          type="url"
+                                          dir="ltr"
+                                          maxLength={500}
+                                          value={urlDraft}
+                                          onChange={(e) =>
+                                            setPromptUrlDrafts((prev) => ({
+                                              ...prev,
+                                              [prompt.id]: e.target.value,
+                                            }))
+                                          }
+                                          aria-label={`קישור לאתר שנוצר עבור ${prompt.promptName}`}
+                                          placeholder="הדביקו קישור לתוצר (https://gemini.google.com/share/... או sites.google.com)"
+                                          className="flex-1 min-w-0 min-h-8 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-mono focus:outline-none focus:border-slate-950"
+                                        />
+
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            disabled={isWorking}
+                                            onClick={() => handleSaveAdminPromptSiteUrl(prompt)}
+                                            className="min-h-8 px-2.5 py-1 rounded-md border border-slate-950 bg-lime-400 text-slate-950 text-xs font-extrabold hover:bg-lime-300 cursor-pointer whitespace-nowrap"
+                                          >
+                                            שמור קישור
+                                          </button>
+
+                                          {prompt.createdSiteUrl && (
+                                            <a
+                                              href={prompt.createdSiteUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-cyan-500 bg-cyan-50 text-cyan-900 text-xs font-bold hover:bg-cyan-100 whitespace-nowrap"
+                                            >
+                                              <span>פתח תוצר</span>
+                                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                            </a>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {linkedSite ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setActiveTab('sites');
+                                              setStatusFilter('הכל');
+                                              setSiteSearch(linkedSite.title);
+                                              setExpandedSiteId(linkedSite.id);
+                                            }}
+                                            className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-md border border-emerald-700 bg-emerald-50 text-emerald-950 text-xs font-extrabold hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                                          >
+                                            <span>צפה בשלב 2 ({linkedSite.status})</span>
+                                            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                                          </button>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            disabled={isWorking}
+                                            onClick={() => openPendingCanvasSiteModal(prompt)}
+                                            aria-label={`העברת ${prompt.promptName} לשלב 2 לאישור האתר`}
+                                            className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-md border border-slate-950 bg-amber-300 text-slate-950 text-xs font-extrabold hover:bg-amber-200 cursor-pointer whitespace-nowrap"
+                                          >
+                                            <span>1ב. העבר לשלב 2 (אישור אתר)</span>
+                                            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* פעולות ניהול ועריכה */}
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenEditAdminPrompt(prompt)}
+                                          aria-label={`עריכת פרומפט ופרטים מזהים של ${prompt.promptName}`}
+                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-950 bg-cyan-200 text-slate-950 text-xs font-extrabold hover:bg-cyan-100 cursor-pointer whitespace-nowrap shrink-0"
+                                        >
+                                          <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>עריכת פרומפט</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopyAdminPrompt(prompt)}
+                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                                        >
+                                          {copiedPromptId === prompt.id ? (
+                                            <>
+                                              <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                                              <span>הועתק</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                              <span>העתק</span>
+                                            </>
+                                          )}
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDownloadAdminPrompt(prompt)}
+                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                                        >
+                                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>TXT</span>
+                                        </button>
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          disabled={isWorking}
+                                          onClick={() => handleToggleAdminPromptStatus(prompt)}
+                                          className={`min-h-8 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                                            prompt.productionStatus === 'הופק'
+                                              ? 'border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                          }`}
+                                        >
+                                          {prompt.productionStatus === 'הופק'
+                                            ? 'סמן כממתין להפקה'
+                                            : 'סמן כהופק'}
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          disabled={isWorking}
+                                          onClick={() => requestDeleteAdminPrompt(prompt)}
+                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>מחיקה</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
                                 )}
                               </div>
                             );
@@ -3185,8 +3499,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         )}
       </div>
 
-      {/* חלון מוגדל לעריכת פרומפט ופרטים מזהים (בסגנון עורך המחולל) */}
-      {editingAdminPrompt && (
+      {/* חלון מוגדל להוספה או עריכת פרומפט ופרטים מזהים (שלב 1) */}
+      {promptModalMode && (
         <div
           role="dialog"
           aria-modal="true"
@@ -3194,6 +3508,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           onClick={(e) => {
             e.stopPropagation();
             if (e.target === e.currentTarget && !isWorking) {
+              setPromptModalMode(null);
               setEditingAdminPrompt(null);
               setAdminPromptModalError(null);
             }
@@ -3212,26 +3527,43 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   id="admin-prompt-editor-title"
                   className="text-lg sm:text-2xl font-black text-lime-300 flex items-center gap-2"
                 >
-                  <Pencil className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  <span>עריכת פרומפט ופרטים מזהים</span>
+                  {promptModalMode === 'create' ? (
+                    <Plus className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Pencil className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {promptModalMode === 'create'
+                      ? 'הוספת פרומפט חדש למאגר (שלב 1)'
+                      : 'עריכת פרומפט ופרטים מזהים'}
+                  </span>
                 </h3>
                 <div className="text-xs sm:text-sm text-slate-300 flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
-                  <span>
-                    חשבונ/ית יוצר:{' '}
-                    <span dir="ltr" className="font-mono text-cyan-300">
-                      {editingAdminPrompt.ownerEmail || 'לא צוין'}
-                    </span>
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>נוצר: {formatPromptDateTime(editingAdminPrompt.createdAt)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    עודכן:{' '}
-                    {formatPromptDateTime(
-                      editingAdminPrompt.updatedAt || editingAdminPrompt.createdAt
-                    )}
-                  </span>
-                  <span aria-hidden="true">·</span>
+                  {editingAdminPrompt ? (
+                    <>
+                      <span>
+                        חשבונ/ית יוצר:{' '}
+                        <span dir="ltr" className="font-mono text-cyan-300">
+                          {editingAdminPrompt.ownerEmail || 'לא צוין'}
+                        </span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>נוצר: {formatPromptDateTime(editingAdminPrompt.createdAt)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        עודכן:{' '}
+                        {formatPromptDateTime(
+                          editingAdminPrompt.updatedAt || editingAdminPrompt.createdAt
+                        )}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>נוצר ישירות במסוף הניהול · {userEmail || 'מנהל'}</span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
                   <span>
                     {adminPromptForm.promptText
                       ? adminPromptForm.promptText.split('\n').length
@@ -3244,31 +3576,33 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isSuperAdmin && (
+                {promptModalMode === 'edit' && editingAdminPrompt && (
                   <>
-                    <a
-                      href={GEMINI_CANVAS_SUPER_ADMIN_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() =>
-                        void handleLaunchGeminiCanvas(editingAdminPrompt, {
-                          title:
-                            adminPromptForm.gameName || adminPromptForm.promptName,
-                          creatorFirstName: adminPromptForm.creatorFirstName,
-                          className: adminPromptForm.className,
-                          siteUrl: adminPromptForm.createdSiteUrl,
-                          promptText: adminPromptForm.promptText,
-                        })
-                      }
-                      className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white border border-indigo-300 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        {canvasLaunchedPromptId === editingAdminPrompt.id
-                          ? 'הועתק ונפתח ב-Canvas!'
-                          : 'פתח ב-Gemini Canvas'}
-                      </span>
-                    </a>
+                    {isSuperAdmin && (
+                      <a
+                        href={GEMINI_CANVAS_SUPER_ADMIN_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() =>
+                          void handleLaunchGeminiCanvas(editingAdminPrompt, {
+                            title:
+                              adminPromptForm.gameName || adminPromptForm.promptName,
+                            creatorFirstName: adminPromptForm.creatorFirstName,
+                            className: adminPromptForm.className,
+                            siteUrl: adminPromptForm.createdSiteUrl,
+                            promptText: adminPromptForm.promptText,
+                          })
+                        }
+                        className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white border border-indigo-300 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {canvasLaunchedPromptId === editingAdminPrompt.id
+                            ? 'הועתק ונפתח ב-Canvas!'
+                            : 'פתח ב-Gemini Canvas'}
+                        </span>
+                      </a>
+                    )}
 
                     <button
                       type="button"
@@ -3285,29 +3619,34 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       }
                       className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>הוסף לממתינים</span>
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>העבר לשלב 2 (אישור אתר)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleDownloadAdminPrompt({
+                          ...editingAdminPrompt,
+                          promptName:
+                            adminPromptForm.promptName || editingAdminPrompt.promptName,
+                          promptText: adminPromptForm.promptText,
+                        })
+                      }
+                      className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-600 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>הורד TXT</span>
                     </button>
                   </>
                 )}
 
                 <button
                   type="button"
-                  onClick={() => handleDownloadAdminPrompt({
-                    ...editingAdminPrompt,
-                    promptName: adminPromptForm.promptName || editingAdminPrompt.promptName,
-                    promptText: adminPromptForm.promptText,
-                  })}
-                  className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-600 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>הורד TXT</span>
-                </button>
-                <button
-                  type="button"
                   disabled={isWorking}
-                  aria-label="סגירת חלון עריכת פרומפט"
+                  aria-label="סגירת חלון הפרומפט"
                   onClick={() => {
+                    setPromptModalMode(null);
                     setEditingAdminPrompt(null);
                     setAdminPromptModalError(null);
                   }}
@@ -3338,8 +3677,34 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               </div>
             )}
 
-            {/* פרטים מזהים וסטטוס */}
+            {/* פרטים מזהים, סוג יצירה וסטטוס */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-[#0b1116] border border-slate-800 rounded-2xl p-3.5 shrink-0">
+              <div className="sm:col-span-3 space-y-1">
+                <label
+                  htmlFor="admin-edit-creation-type"
+                  className="block text-xs font-bold text-cyan-300"
+                >
+                  סוג היצירה *
+                </label>
+                <select
+                  id="admin-edit-creation-type"
+                  value={adminPromptForm.creationType}
+                  onChange={(e) =>
+                    setAdminPromptForm((prev) => ({
+                      ...prev,
+                      creationType: e.target.value as MagicCreationType,
+                    }))
+                  }
+                  className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
+                >
+                  {MAGIC_CREATION_TRACKS.map((track) => (
+                    <option key={track.id} value={track.id}>
+                      {track.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="sm:col-span-4 space-y-1">
                 <label
                   htmlFor="admin-edit-prompt-name"
@@ -3356,16 +3721,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   onChange={(e) =>
                     setAdminPromptForm((prev) => ({ ...prev, promptName: e.target.value }))
                   }
+                  placeholder="למשל: חדר בריחה במערכת השמש"
                   className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
                 />
               </div>
 
-              <div className="sm:col-span-4 space-y-1">
+              <div className="sm:col-span-5 space-y-1">
                 <label
                   htmlFor="admin-edit-game-name"
                   className="block text-xs font-bold text-cyan-300"
                 >
-                  שם המשחק *
+                  שם היצירה / האתר *
                 </label>
                 <input
                   id="admin-edit-game-name"
@@ -3376,16 +3742,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   onChange={(e) =>
                     setAdminPromptForm((prev) => ({ ...prev, gameName: e.target.value }))
                   }
+                  placeholder="השם שיוצג בכרטיסיית האתר"
                   className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
                 />
               </div>
 
-              <div className="sm:col-span-2 space-y-1">
+              <div className="sm:col-span-3 space-y-1">
                 <label
                   htmlFor="admin-edit-creator-name"
                   className="block text-xs font-bold text-cyan-300"
                 >
-                  שם פרטי *
+                  שם פרטי ליוצר *
                 </label>
                 <input
                   id="admin-edit-creator-name"
@@ -3425,7 +3792,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 />
               </div>
 
-              <div className="sm:col-span-3 space-y-1">
+              <div className="sm:col-span-2 space-y-1">
                 <label
                   htmlFor="admin-edit-status"
                   className="block text-xs font-bold text-cyan-300"
@@ -3448,7 +3815,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 </select>
               </div>
 
-              <div className="sm:col-span-9 space-y-1">
+              <div className="sm:col-span-5 space-y-1">
                 <label
                   htmlFor="admin-edit-site-url"
                   className="block text-xs font-bold text-cyan-300"
@@ -3478,7 +3845,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       rel="noopener noreferrer"
                       className="min-h-9 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-cyan-400/60 bg-cyan-400/15 text-cyan-300 text-xs font-bold hover:bg-cyan-400/25 shrink-0"
                     >
-                      <span>בדיקת קישור</span>
+                      <span>בדיקה</span>
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                     </a>
                   )}
@@ -3495,20 +3862,22 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 >
                   טקסט הפרומפט המלא *
                 </label>
-                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={adminPromptForm.isManualEdited}
-                    onChange={(e) =>
-                      setAdminPromptForm((prev) => ({
-                        ...prev,
-                        isManualEdited: e.target.checked,
-                      }))
-                    }
-                    className="w-4 h-4 accent-cyan-400 rounded cursor-pointer"
-                  />
-                  <span>סמן כנערך ידנית</span>
-                </label>
+                {promptModalMode === 'edit' && (
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={adminPromptForm.isManualEdited}
+                      onChange={(e) =>
+                        setAdminPromptForm((prev) => ({
+                          ...prev,
+                          isManualEdited: e.target.checked,
+                        }))
+                      }
+                      className="w-4 h-4 accent-cyan-400 rounded cursor-pointer"
+                    />
+                    <span>סמן כנערך ידנית</span>
+                  </label>
+                )}
               </div>
               <textarea
                 id="admin-edit-prompt-text"
@@ -3522,6 +3891,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     isManualEdited: true,
                   }))
                 }
+                placeholder="הדביקו או כתבו כאן את ההנחיה המלאה לבניית המשחק, החידון, המצגת או האתר..."
                 className="flex-1 min-h-[220px] w-full p-4 sm:p-5 rounded-2xl bg-[#0b1116] border-2 border-slate-700 focus:border-cyan-400 text-slate-100 text-sm sm:text-base leading-relaxed focus:outline-none resize-none"
               />
             </div>
@@ -3529,13 +3899,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             {/* סרגל שמירה תחתון */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1 shrink-0">
               <p className="text-xs text-slate-400">
-                השינויים יישמרו ב-Firestore ויתעדכנו גם בספריית התלמיד/ה (שם פרטי ללא שם משפחה).
+                הפרומפט יישמר במאגר שלב 1 ב-Firestore (שם פרטי ללא שם משפחה).
               </p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={isWorking}
                   onClick={() => {
+                    setPromptModalMode(null);
                     setEditingAdminPrompt(null);
                     setAdminPromptModalError(null);
                   }}
@@ -3549,7 +3920,15 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   className="min-h-10 inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-lime-400 hover:bg-lime-300 text-slate-950 border-2 border-slate-950 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#06b6d4] cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{isWorking ? 'שומר שינויים...' : 'שמירת שינויים בפרומפט'}</span>
+                  <span>
+                    {promptModalMode === 'create'
+                      ? isWorking
+                        ? 'מוסיף פרומפט...'
+                        : 'הוספת פרומפט למאגר'
+                      : isWorking
+                        ? 'שומר שינויים...'
+                        : 'שמירת שינויים בפרומפט'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -3557,8 +3936,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         </div>
       )}
 
-      {/* חלון אישור הוספת אתר מתוך Gemini Canvas לרשימת הממתינים לאישור (סופר אדמין בלבד) */}
-      {pendingCanvasSite && isSuperAdmin && (
+      {/* חלון העברת תוצר משלב 1 לתור הממתינים לאישור בשלב 2 */}
+      {pendingCanvasSite && isAuthorized && (
         <div
           role="dialog"
           aria-modal="true"
@@ -3581,16 +3960,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-700">
                   <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>סיום יצירת הקוד ב-Gemini Canvas · סופר אדמין</span>
+                  <span>מעבר משלב 1 לשלב 2 · הוספת תוצר לאישור</span>
                 </div>
                 <h3
                   id="canvas-pending-site-title"
                   className="font-display text-lg sm:text-xl font-black text-slate-950"
                 >
-                  הוספת האתר שנוצר לרשימת הממתינים לאישור
+                  העברת האתר שנוצר לרשימת הממתינים לאישור
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600">
-                  פרטי יוצר הפרומפט נטענו אוטומטית. הדביקו את הקישור שהופק ב-Gemini Canvas ואשרו את ההוספה לתור הממתינים לאישור.
+                  פרטי יוצר הפרומפט נטענו אוטומטית. הדביקו את הקישור שהופק ואשרו העברה לשלב 2 לבדיקה ואישור פרסום.
                 </p>
               </div>
               <button
@@ -3780,10 +4159,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               <div className="sm:col-span-12 p-3 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
                 <div className="sm:col-span-5 aspect-video rounded-lg overflow-hidden border border-slate-950 bg-slate-900">
                   <SitePreviewMedia
-                    title={pendingCanvasSite.title || 'משחק חדש'}
+                    title={pendingCanvasSite.title || 'יצירה חדשה'}
                     creatorsText={pendingCanvasSite.creatorFirstName}
                     grade={pendingCanvasSite.className}
-                    primaryTag={pendingCanvasSite.tags[0] || 'משחק תחביב'}
+                    primaryTag={pendingCanvasSite.tags[0] || 'משחקים'}
                     siteUrl={pendingCanvasSite.siteUrl}
                     imageUrl={pendingCanvasSite.imageUrl}
                     variant="admin-preview"

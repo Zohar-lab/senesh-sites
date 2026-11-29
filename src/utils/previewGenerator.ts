@@ -20,10 +20,10 @@ export interface SmartCoverTheme {
   surfaceTint: string;
 }
 
-const COVER_THEMES: Record<SmartCoverMotif, SmartCoverTheme> = {
+const COVER_THEMES: Record<string, SmartCoverTheme> = {
   arcade: {
     motif: 'arcade',
-    tagLabel: 'משחק תחביב',
+    tagLabel: 'משחקים',
     bgStart: '#1e1b4b',
     bgMid: '#7c2d12',
     bgEnd: '#ea580c',
@@ -32,20 +32,53 @@ const COVER_THEMES: Record<SmartCoverMotif, SmartCoverTheme> = {
     accentSecondary: '#fb7185',
     surfaceTint: 'rgba(254, 243, 199, 0.16)',
   },
-  research: {
-    motif: 'research',
-    tagLabel: 'חקר',
-    bgStart: '#042f2e',
-    bgMid: '#065f46',
-    bgEnd: '#0d9488',
-    gridColor: 'rgba(167, 243, 208, 0.14)',
-    accentPrimary: '#a3e635',
-    accentSecondary: '#2dd4bf',
-    surfaceTint: 'rgba(209, 250, 229, 0.15)',
+  escapeRoom: {
+    motif: 'arcade',
+    tagLabel: 'חדר בריחה',
+    bgStart: '#1e1b4b',
+    bgMid: '#4c1d95',
+    bgEnd: '#7c3aed',
+    gridColor: 'rgba(216, 180, 254, 0.15)',
+    accentPrimary: '#facc15',
+    accentSecondary: '#c084fc',
+    surfaceTint: 'rgba(243, 232, 255, 0.16)',
+  },
+  quiz: {
+    motif: 'info',
+    tagLabel: 'חידון וטריוויה',
+    bgStart: '#451a03',
+    bgMid: '#b45309',
+    bgEnd: '#f59e0b',
+    gridColor: 'rgba(254, 240, 138, 0.16)',
+    accentPrimary: '#fde047',
+    accentSecondary: '#22d3ee',
+    surfaceTint: 'rgba(254, 249, 195, 0.16)',
+  },
+  story: {
+    motif: 'community',
+    tagLabel: 'סיפור ויצירה',
+    bgStart: '#500724',
+    bgMid: '#9d174d',
+    bgEnd: '#db2777',
+    gridColor: 'rgba(251, 207, 232, 0.15)',
+    accentPrimary: '#f9a8d4',
+    accentSecondary: '#fde047',
+    surfaceTint: 'rgba(252, 231, 243, 0.16)',
+  },
+  presentation: {
+    motif: 'info',
+    tagLabel: 'מצגת נושא',
+    bgStart: '#083344',
+    bgMid: '#0e7490',
+    bgEnd: '#06b6d4',
+    gridColor: 'rgba(165, 243, 252, 0.16)',
+    accentPrimary: '#67e8f9',
+    accentSecondary: '#a3e635',
+    surfaceTint: 'rgba(207, 250, 254, 0.16)',
   },
   info: {
     motif: 'info',
-    tagLabel: 'מידע',
+    tagLabel: 'כרזה ומידע',
     bgStart: '#0c4a6e',
     bgMid: '#0369a1',
     bgEnd: '#0284c7',
@@ -54,11 +87,33 @@ const COVER_THEMES: Record<SmartCoverMotif, SmartCoverTheme> = {
     accentSecondary: '#fde047',
     surfaceTint: 'rgba(224, 242, 254, 0.16)',
   },
+  museum: {
+    motif: 'research',
+    tagLabel: 'מיני-מוזיאון',
+    bgStart: '#0f172a',
+    bgMid: '#0369a1',
+    bgEnd: '#0ea5e9',
+    gridColor: 'rgba(186, 230, 253, 0.15)',
+    accentPrimary: '#7dd3fc',
+    accentSecondary: '#fbbf24',
+    surfaceTint: 'rgba(224, 242, 254, 0.15)',
+  },
+  research: {
+    motif: 'research',
+    tagLabel: 'חקר ומדע',
+    bgStart: '#042f2e',
+    bgMid: '#065f46',
+    bgEnd: '#0d9488',
+    gridColor: 'rgba(167, 243, 208, 0.14)',
+    accentPrimary: '#a3e635',
+    accentSecondary: '#2dd4bf',
+    surfaceTint: 'rgba(209, 250, 229, 0.15)',
+  },
   community: {
     motif: 'community',
-    tagLabel: 'חברה',
+    tagLabel: 'חברה וקהילה',
     bgStart: '#4c0519',
-    bgMid: '#9d174d',
+    bgMid: '#9f1239',
     bgEnd: '#e11d48',
     gridColor: 'rgba(254, 205, 211, 0.14)',
     accentPrimary: '#fda4af',
@@ -94,12 +149,17 @@ export function getSmartCoverTheme(
   titleSeed = ''
 ): SmartCoverTheme {
   const normalized = (primaryTag || '').trim();
-  if (normalized === 'משחק תחביב') return COVER_THEMES.arcade;
-  if (normalized === 'חקר') return COVER_THEMES.research;
-  if (normalized === 'חברה') return COVER_THEMES.community;
+  if (normalized === 'משחקים' || normalized === 'משחק תחביב') return COVER_THEMES.arcade;
+  if (normalized === 'חדר בריחה') return COVER_THEMES.escapeRoom;
+  if (normalized === 'חידון וטריוויה') return COVER_THEMES.quiz;
+  if (normalized === 'סיפור ויצירה') return COVER_THEMES.story;
+  if (normalized === 'מצגת נושא') return COVER_THEMES.presentation;
+  if (normalized === 'כרזה ומידע' || normalized === 'מידע') return COVER_THEMES.info;
+  if (normalized === 'מיני-מוזיאון') return COVER_THEMES.museum;
+  if (normalized === 'חקר ומדע' || normalized === 'חקר') return COVER_THEMES.research;
+  if (normalized === 'חברה וקהילה' || normalized === 'חברה') return COVER_THEMES.community;
   if (normalized === 'מועצת תלמידים') return COVER_THEMES.council;
   if (normalized === 'מחשבים ורשת') return COVER_THEMES.tech;
-  if (normalized === 'מידע') return COVER_THEMES.info;
 
   const themes = Object.values(COVER_THEMES);
   let hash = 0;

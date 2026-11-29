@@ -1,12 +1,17 @@
 import React from 'react';
 import {
-  BookOpen,
+  BookOpenText,
   Compass,
   Cpu,
   ExternalLink,
   Gamepad2,
   Globe,
+  HelpCircle,
+  KeyRound,
+  Landmark,
+  LayoutGrid,
   Megaphone,
+  Presentation,
   Star,
   Users,
 } from 'lucide-react';
@@ -30,7 +35,7 @@ interface TagStyle {
 
 function getTagStyle(tag: string): TagStyle {
   switch (tag) {
-    case 'משחק תחביב':
+    case 'משחקים':
       return {
         badgeBg: 'bg-amber-400',
         badgeText: 'text-slate-950',
@@ -38,7 +43,55 @@ function getTagStyle(tag: string): TagStyle {
         bottomAccent: 'bg-amber-400',
         icon: <Gamepad2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
       };
-    case 'חקר':
+    case 'חדר בריחה':
+      return {
+        badgeBg: 'bg-purple-600',
+        badgeText: 'text-white',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#9333ea]',
+        bottomAccent: 'bg-purple-600',
+        icon: <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'חידון וטריוויה':
+      return {
+        badgeBg: 'bg-orange-400',
+        badgeText: 'text-slate-950',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#fb923c]',
+        bottomAccent: 'bg-orange-400',
+        icon: <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'סיפור ויצירה':
+      return {
+        badgeBg: 'bg-fuchsia-500',
+        badgeText: 'text-white',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#d946ef]',
+        bottomAccent: 'bg-fuchsia-500',
+        icon: <BookOpenText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'מצגת נושא':
+      return {
+        badgeBg: 'bg-cyan-400',
+        badgeText: 'text-slate-950',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#06b6d4]',
+        bottomAccent: 'bg-cyan-400',
+        icon: <Presentation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'כרזה ומידע':
+      return {
+        badgeBg: 'bg-sky-400',
+        badgeText: 'text-slate-950',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#0ea5e9]',
+        bottomAccent: 'bg-sky-400',
+        icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'מיני-מוזיאון':
+      return {
+        badgeBg: 'bg-teal-400',
+        badgeText: 'text-slate-950',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#14b8a6]',
+        bottomAccent: 'bg-teal-400',
+        icon: <Landmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'חקר ומדע':
       return {
         badgeBg: 'bg-lime-400',
         badgeText: 'text-slate-950',
@@ -46,15 +99,7 @@ function getTagStyle(tag: string): TagStyle {
         bottomAccent: 'bg-lime-400',
         icon: <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
       };
-    case 'מידע':
-      return {
-        badgeBg: 'bg-cyan-400',
-        badgeText: 'text-slate-950',
-        hoverShadow: 'hover:shadow-[6px_6px_0px_#06b6d4]',
-        bottomAccent: 'bg-cyan-400',
-        icon: <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
-      };
-    case 'חברה':
+    case 'חברה וקהילה':
       return {
         badgeBg: 'bg-pink-500',
         badgeText: 'text-white',
@@ -64,10 +109,10 @@ function getTagStyle(tag: string): TagStyle {
       };
     case 'מועצת תלמידים':
       return {
-        badgeBg: 'bg-violet-500',
+        badgeBg: 'bg-violet-600',
         badgeText: 'text-white',
-        hoverShadow: 'hover:shadow-[6px_6px_0px_#8b5cf6]',
-        bottomAccent: 'bg-violet-500',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#7c3aed]',
+        bottomAccent: 'bg-violet-600',
         icon: <Megaphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
       };
     case 'מחשבים ורשת':
@@ -95,7 +140,7 @@ export const SiteCard: React.FC<SiteCardProps> = ({
   averageRating = null,
   onOpen,
 }) => {
-  const primaryTag = site.tags[0] || site.category || 'מידע';
+  const primaryTag = site.tags[0] || site.category || 'כרזה ומידע';
   const tagStyle = getTagStyle(primaryTag);
   const creatorsText = site.creators.join(', ');
   const tagsLine = (site.tags.length > 0 ? site.tags : [primaryTag]).join(' · ');
