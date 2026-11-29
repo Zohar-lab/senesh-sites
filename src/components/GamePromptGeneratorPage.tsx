@@ -1389,9 +1389,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 onClick={() => openLibraryModal('save-current')}
                 className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs cursor-pointer tabular-nums whitespace-nowrap shrink-0"
               >
-                <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">ספריית הפרומטים והאתרים שלי ({promptStats.total})</span>
-                <span className="sm:hidden">הספרייה שלי ({promptStats.total})</span>
+                <Save className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">שמירה וטעינה ({promptStats.total})</span>
+                <span className="sm:hidden">שמירה ({promptStats.total})</span>
               </button>
 
               {isAdminOrEditor && (
@@ -1582,14 +1582,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 <span>חזור לעריכה הנוכחית ({activeTrack.shortLabel})</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => openLibraryModal('save-current')}
-              className="min-h-11 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-400/70 font-black text-xs sm:text-sm cursor-pointer"
-            >
-              <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>ספריית הפרומטים והאתרים שלי ({promptStats.total})</span>
-            </button>
             <button
               type="button"
               onClick={onOpenCatalog}

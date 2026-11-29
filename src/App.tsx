@@ -620,7 +620,6 @@ export default function App() {
             onBackHome={() => navigateTo('home')}
             onOpenGenerator={() => navigateTo('generator')}
             onOpenSubmit={() => setIsSubmitOpen(true)}
-            onOpenLibrary={() => setIsLibraryOpen(true)}
             onRetryLoad={handleRetryFirestoreLoad}
             onOpenAdmin={isAdminAuthorized ? () => setIsAdminOpen(true) : undefined}
             onOpenGuide={setGuideSectionId}
@@ -706,15 +705,6 @@ export default function App() {
                       >
                         <Gamepad2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>מחולל קסם</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setIsLibraryOpen(true)}
-                        className="min-h-11 inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-xl border-2 border-lime-400 bg-slate-900/90 text-lime-300 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#a3e635] hover:bg-lime-400 hover:text-slate-950 transition-all cursor-pointer"
-                      >
-                        <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>ספריית הפרומטים והאתרים שלי</span>
                       </button>
                     </div>
                   </div>
