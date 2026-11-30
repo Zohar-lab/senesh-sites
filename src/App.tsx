@@ -632,19 +632,17 @@ export default function App() {
                 <span className="hidden lg:inline">{signedInShortLabel}</span>
               </button>
             ) : (
-              isFirebaseConfigured && (
-                <button
-                  type="button"
-                  disabled={isSigningIn}
-                  onClick={() => {
-                    void handleGoogleSignIn().catch(() => {});
-                  }}
-                  className="hidden md:inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-900 text-slate-100 hover:border-lime-400 hover:text-lime-300 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-                >
-                  <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{isSigningIn ? 'מתחבר...' : 'התחברות'}</span>
-                </button>
-              )
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => {
+                  void handleGoogleSignIn().catch(() => {});
+                }}
+                className="hidden md:inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-900 text-slate-100 hover:border-lime-400 hover:text-lime-300 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{isSigningIn ? 'מתחבר...' : 'התחברות'}</span>
+              </button>
             )}
 
             <button
@@ -751,20 +749,18 @@ export default function App() {
                 <span>מחובר/ת: {authUser.email || signedInShortLabel} · התנתקות</span>
               </button>
             ) : (
-              isFirebaseConfigured && (
-                <button
-                  type="button"
-                  disabled={isSigningIn}
-                  onClick={() => {
-                    setIsMobileMenuOpen(false);
-                    void handleGoogleSignIn().catch(() => {});
-                  }}
-                  className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-xs font-bold cursor-pointer disabled:opacity-60"
-                >
-                  <LogIn className="w-4 h-4 text-lime-300 shrink-0" aria-hidden="true" />
-                  <span>{isSigningIn ? 'מתחבר...' : 'התחברות עם Google'}</span>
-                </button>
-              )
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  void handleGoogleSignIn().catch(() => {});
+                }}
+                className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                <LogIn className="w-4 h-4 text-lime-300 shrink-0" aria-hidden="true" />
+                <span>{isSigningIn ? 'מתחבר...' : 'התחברות עם Google'}</span>
+              </button>
             )}
 
             {isAdminAuthorized && (

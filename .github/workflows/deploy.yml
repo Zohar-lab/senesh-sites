@@ -34,21 +34,22 @@ jobs:
       - name: Configure Firebase environment for build
         shell: bash
         env:
-          FIREBASE_APPLET_CONFIG: ${{ secrets.FIREBASE_APPLET_CONFIG }}
-          SECRET_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
-          SECRET_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          SECRET_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          SECRET_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          SECRET_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          SECRET_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
-          SECRET_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID }}
+          FIREBASE_APPLET_CONFIG: ${{ secrets.FIREBASE_APPLET_CONFIG || vars.FIREBASE_APPLET_CONFIG }}
+          SECRET_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY }}
+          SECRET_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN || vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          SECRET_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID }}
+          SECRET_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET || vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          SECRET_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID || vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          SECRET_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID }}
+          SECRET_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID || vars.VITE_FIREBASE_DATABASE_ID }}
         run: |
           node -e '
             const fs = require("fs");
             const out = [];
             const rawJson = (process.env.FIREBASE_APPLET_CONFIG || "").trim();
             if (rawJson) {
-              const cfg = JSON.parse(rawJson);
+              const sanitizedJson = rawJson.replace(/,\s*([}\]])/g, "$1");
+              const cfg = JSON.parse(sanitizedJson);
               const pairs = {
                 VITE_FIREBASE_API_KEY: cfg.apiKey,
                 VITE_FIREBASE_AUTH_DOMAIN: cfg.authDomain,
@@ -56,12 +57,12 @@ jobs:
                 VITE_FIREBASE_STORAGE_BUCKET: cfg.storageBucket,
                 VITE_FIREBASE_MESSAGING_SENDER_ID: cfg.messagingSenderId,
                 VITE_FIREBASE_APP_ID: cfg.appId,
-                VITE_FIREBASE_DATABASE_ID: cfg.firestoreDatabaseId,
+                VITE_FIREBASE_DATABASE_ID: cfg.firestoreDatabaseId || cfg.databaseId,
               };
               for (const [k, v] of Object.entries(pairs)) {
                 if (v) {
                   console.log("::add-mask::" + v);
-                  out.push(`${k}=${v}`);
+                  out.push(`${k}=${String(v).trim()}`);
                 }
               }
             } else {
@@ -77,7 +78,7 @@ jobs:
               for (const [k, v] of Object.entries(fallbackPairs)) {
                 if (v) {
                   console.log("::add-mask::" + v);
-                  out.push(`${k}=${v}`);
+                  out.push(`${k}=${String(v).trim()}`);
                 }
               }
             }

@@ -561,10 +561,15 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
 
   // פתיחת חלון ההתחברות של Google בחזית מעל כל חלונות הדפדפן והפורטל
   const handleTriggerGoogleSignIn = async () => {
-    if (!isFirebaseConfigured) return;
     const attemptId = ++signInAttemptRef.current;
     setAuthDialogError(null);
     setIsAuthDialogOpen(true);
+    if (!isFirebaseConfigured) {
+      setAuthDialogError(
+        'הגדרות Firebase חסרות בפריסה זו. ב-GitHub יש להוסיף את הסוד FIREBASE_APPLET_CONFIG בהגדרות Actions ולהריץ פריסה מחדש.'
+      );
+      return;
+    }
     try {
       await onSignIn();
       if (attemptId === signInAttemptRef.current) {
@@ -1577,7 +1582,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               ) : (
                 <button
                   type="button"
-                  disabled={isSigningIn || !isFirebaseConfigured}
+                  disabled={isSigningIn}
                   onClick={() => void handleTriggerGoogleSignIn()}
                   className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-200 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
