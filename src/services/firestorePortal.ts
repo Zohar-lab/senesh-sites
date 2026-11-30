@@ -575,6 +575,34 @@ export async function ensureSuperAdminBootstrapped(currentEmail?: string | null)
   return { seededSitesCount };
 }
 
+export function subscribeAllSitesForAdmin(
+  onData: (sites: StudentSiteItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
+
+  return onSnapshot(
+    collection(db, 'games'),
+    (snapshot) => {
+      const parsed = snapshot.docs
+        .map((d) => docToSiteItem(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b._sortMs - a._sortMs)
+        .map(({ _sortMs: _ignored, ...item }) => item);
+      onData(parsed);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'games');
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
 export async function fetchAllSitesForAdmin(): Promise<StudentSiteItem[]> {
   try {
     const snap = await getDocs(collection(requireDb(), 'games'));

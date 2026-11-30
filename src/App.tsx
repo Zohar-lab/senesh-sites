@@ -1,16 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   BookOpen,
+  FileText,
   FolderOpen,
   Gamepad2,
+  Globe,
   Info,
   LayoutGrid,
   LogIn,
   LogOut,
   Menu,
+  Minimize2,
   PlusCircle,
   RefreshCw,
   ShieldCheck,
@@ -33,12 +37,21 @@ import { firebaseConfigError, isFirebaseConfigured } from './services/firebaseAp
 import {
   addFeedbackToFirestore,
   checkEditorAuthorization,
+  subscribeAllPromptsForAdmin,
+  subscribeAllSitesForAdmin,
   subscribeApprovedSites,
   subscribeFeedbacks,
   subscribeUserOwnedSites,
   subscribeUserPrompts,
 } from './services/firestorePortal';
-import { googleSignIn, initAuth, isSuperAdminEmail, logout } from './services/googleAuth';
+import {
+  googleSignIn,
+  initAuth,
+  isOrgAccountEmail,
+  isSuperAdminEmail,
+  logout,
+  ORG_EMAIL_DOMAIN,
+} from './services/googleAuth';
 import {
   PortalPage,
   SavedGamePromptItem,
@@ -46,6 +59,14 @@ import {
   StudentSiteItem,
 } from './types/portal';
 import { sanitizeStudentDisplayName, sortSites } from './utils/portalUtils';
+
+interface AdminPopupAlert {
+  id: string;
+  kind: 'site' | 'prompt';
+  title: string;
+  subtitle: string;
+  targetTab: 'sites' | 'prompts';
+}
 
 function resolvePageFromHash(): PortalPage {
   if (typeof window === 'undefined') return 'home';
@@ -105,6 +126,10 @@ export default function App() {
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [isAdminAuthorized, setIsAdminAuthorized] = useState<boolean>(false);
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<'prompts' | 'sites'>('prompts');
+  const [adminPopupAlerts, setAdminPopupAlerts] = useState<AdminPopupAlert[]>([]);
+  const [isOrgAlertCollapsed, setIsOrgAlertCollapsed] = useState<boolean>(false);
+  const [orgAlertError, setOrgAlertError] = useState<string | null>(null);
   const [isLibraryOpen, setIsLibraryOpen] = useState<boolean>(false);
   const [studentPrompts, setStudentPrompts] = useState<SavedGamePromptItem[]>([]);
   const [isStudentPromptsLoading, setIsStudentPromptsLoading] = useState<boolean>(false);
@@ -112,6 +137,9 @@ export default function App() {
   const [userOwnedSites, setUserOwnedSites] = useState<StudentSiteItem[]>([]);
   const [promptToLoadInGenerator, setPromptToLoadInGenerator] =
     useState<SavedGamePromptItem | null>(null);
+
+  const knownAdminSiteIdsRef = useRef<Set<string> | null>(null);
+  const knownAdminPromptIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -262,6 +290,124 @@ export default function App() {
     };
   }, [authUser?.uid, subscriptionNonce]);
 
+  // האזנה בזמן אמת בחשבון המנהל והקפצת התראה על הוספת אתר או פרומפט חדש
+  useEffect(() => {
+    if (!isFirebaseConfigured || !isAdminAuthorized) {
+      knownAdminSiteIdsRef.current = null;
+      knownAdminPromptIdsRef.current = null;
+      setAdminPopupAlerts([]);
+      return;
+    }
+
+    const pushAlerts = (incoming: AdminPopupAlert[]) => {
+      if (incoming.length === 0) return;
+      setAdminPopupAlerts((prev) => {
+        const existingIds = new Set(prev.map((a) => a.id));
+        const uniqueIncoming = incoming.filter((a) => !existingIds.has(a.id));
+        return [...uniqueIncoming, ...prev].slice(0, 6);
+      });
+    };
+
+    const unsubAdminSites = subscribeAllSitesForAdmin(
+      (allSites) => {
+        const nextIds = new Set(allSites.map((s) => s.id));
+        if (knownAdminSiteIdsRef.current === null) {
+          knownAdminSiteIdsRef.current = nextIds;
+          const pendingSites = allSites.filter((s) => s.status === 'ממתין');
+          if (pendingSites.length > 0) {
+            pushAlerts([
+              {
+                id: 'pending-sites-summary',
+                kind: 'site',
+                title:
+                  pendingSites.length === 1
+                    ? `אתר ממתין לאישור: "${pendingSites[0].title}"`
+                    : `${pendingSites.length} אתרים ממתינים לאישור בפורטל`,
+                subtitle:
+                  pendingSites.length === 1
+                    ? `יוצרים: ${pendingSites[0].creators.join(', ')} · כיתה ${pendingSites[0].grade}`
+                    : `האחרון שנוסף: "${pendingSites[0].title}"`,
+                targetTab: 'sites',
+              },
+            ]);
+          }
+          return;
+        }
+
+        const prevIds = knownAdminSiteIdsRef.current;
+        const addedSites = allSites.filter((s) => !prevIds.has(s.id));
+        knownAdminSiteIdsRef.current = nextIds;
+
+        if (addedSites.length > 0) {
+          pushAlerts(
+            addedSites.slice(0, 3).map((site) => ({
+              id: `new-site-${site.id}`,
+              kind: 'site' as const,
+              title: `אתר חדש נוסף: "${site.title}"`,
+              subtitle: `יוצרים: ${site.creators.join(', ')} · סטטוס: ${site.status}`,
+              targetTab: 'sites' as const,
+            }))
+          );
+        }
+      },
+      () => {
+        // שמירה על יציבות אם חסרה הרשאת מנהל זמנית
+      }
+    );
+
+    const unsubAdminPrompts = subscribeAllPromptsForAdmin(
+      (allPrompts) => {
+        const nextIds = new Set(allPrompts.map((p) => p.id));
+        if (knownAdminPromptIdsRef.current === null) {
+          knownAdminPromptIdsRef.current = nextIds;
+          const waitingPrompts = allPrompts.filter((p) => p.productionStatus === 'ממתין');
+          if (waitingPrompts.length > 0) {
+            pushAlerts([
+              {
+                id: 'waiting-prompts-summary',
+                kind: 'prompt',
+                title:
+                  waitingPrompts.length === 1
+                    ? `פרומפט ממתין להפקה: "${waitingPrompts[0].promptName}"`
+                    : `${waitingPrompts.length} פרומפטים ממתינים להפקה`,
+                subtitle:
+                  waitingPrompts.length === 1
+                    ? `יוצר/ת: ${waitingPrompts[0].creatorFirstName} · כיתה ${waitingPrompts[0].className}`
+                    : `האחרון שנוסף: "${waitingPrompts[0].promptName}"`,
+                targetTab: 'prompts',
+              },
+            ]);
+          }
+          return;
+        }
+
+        const prevIds = knownAdminPromptIdsRef.current;
+        const addedPrompts = allPrompts.filter((p) => !prevIds.has(p.id));
+        knownAdminPromptIdsRef.current = nextIds;
+
+        if (addedPrompts.length > 0) {
+          pushAlerts(
+            addedPrompts.slice(0, 3).map((prompt) => ({
+              id: `new-prompt-${prompt.id}`,
+              kind: 'prompt' as const,
+              title: `פרומפט חדש נוסף: "${prompt.promptName}"`,
+              subtitle: `יוצר/ת: ${prompt.creatorFirstName} (${prompt.className})`,
+              targetTab: 'prompts' as const,
+            }))
+          );
+        }
+      },
+      () => {
+        // שמירה על יציבות אם חסרה הרשאת מנהל זמנית
+      }
+    );
+
+    return () => {
+      unsubAdminSites();
+      unsubAdminPrompts();
+    };
+  }, [isAdminAuthorized, subscriptionNonce]);
+
   const handleRetryFirestoreLoad = () => {
     if (!isFirebaseConfigured) return;
     setHasLoadedFirestore(false);
@@ -271,9 +417,31 @@ export default function App() {
 
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
+    setOrgAlertError(null);
     try {
       const user = await googleSignIn();
       setAuthUser(user);
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleOrgAccountSignIn = async () => {
+    setIsSigningIn(true);
+    setOrgAlertError(null);
+    try {
+      const user = await googleSignIn({ orgHint: true });
+      setAuthUser(user);
+      if (!isOrgAccountEmail(user.email)) {
+        setOrgAlertError(
+          `נבחר החשבון "${user.email || 'לא מזוהה'}". אנא בחרו חשבון ארגוני המסתיים ב-${ORG_EMAIL_DOMAIN}.`
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (!msg.toLowerCase().includes('popup-closed-by-user')) {
+        setOrgAlertError('ההתחברות לחשבון הארגוני לא הושלמה. נסו שוב.');
+      }
     } finally {
       setIsSigningIn(false);
     }
@@ -290,6 +458,9 @@ export default function App() {
     setPromptToLoadInGenerator(prompt);
     navigateTo('generator');
   };
+
+  const isOrgAccount = isOrgAccountEmail(authUser?.email);
+  const showNonOrgSideAlert = isFirebaseConfigured && isAuthReady && !isOrgAccount;
 
   const signedInShortLabel = useMemo(() => {
     if (!authUser) return '';
@@ -1090,6 +1261,7 @@ export default function App() {
           onSignIn={handleGoogleSignIn}
           onSignOut={handleGoogleSignOut}
           onOpenGuide={setGuideSectionId}
+          initialTab={adminInitialTab}
         />
       )}
 
@@ -1099,6 +1271,162 @@ export default function App() {
         targetSectionId={guideSectionId}
         onClose={() => setGuideSectionId(null)}
       />
+
+      {/* התראה גדולה בצד המסך לתלמידים כל עוד אינם מחוברים לחשבון הארגוני (@edu-haifa.org.il) */}
+      {showNonOrgSideAlert && (
+        <aside
+          role="alert"
+          aria-live="polite"
+          className="fixed bottom-4 start-4 z-40 max-w-[calc(100vw-2rem)]"
+        >
+          {isOrgAlertCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setIsOrgAlertCollapsed(false)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border-2 border-amber-400 bg-slate-950 text-amber-300 shadow-[4px_4px_0px_#ec4899] text-xs font-black hover:bg-slate-900 cursor-pointer"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>לא מחוברים לחשבון הארגוני</span>
+            </button>
+          ) : (
+            <div className="w-80 sm:w-96 rounded-2xl border-4 border-amber-400 bg-slate-950 text-white shadow-[6px_6px_0px_#ec4899] p-4 sm:p-5 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 border-2 border-white flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="font-display text-sm sm:text-base font-black text-amber-300 leading-tight">
+                      {authUser
+                        ? 'מחוברים לחשבון פרטי (לא ארגוני)'
+                        : 'שימו לב! אינכם מחוברים לחשבון הארגוני'}
+                    </p>
+                    <p className="text-[11px] font-bold text-slate-300 mt-0.5" dir="ltr">
+                      {authUser?.email ? authUser.email : ORG_EMAIL_DOMAIN}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsOrgAlertCollapsed(true)}
+                  aria-label="מזעור התראת התחברות"
+                  title="מזעור"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                כדי לשמור פרומפטים ב-Google Drive הארגוני ובספריית הענן של חנה סנש, יש להתחבר עם כתובת בית הספר (<span dir="ltr" className="font-mono font-bold text-cyan-300">{ORG_EMAIL_DOMAIN}</span>).
+              </p>
+
+              {orgAlertError && (
+                <div className="p-2.5 rounded-xl bg-rose-950/80 border border-rose-500 text-rose-100 text-xs font-bold">
+                  {orgAlertError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => void handleOrgAccountSignIn()}
+                className="w-full min-h-11 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#06b6d4] transition-all cursor-pointer disabled:opacity-60"
+              >
+                <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {isSigningIn
+                    ? 'פותח חלון התחברות...'
+                    : authUser
+                      ? 'החלף לחשבון הארגוני (@edu-haifa.org.il)'
+                      : 'התחברות לחשבון הארגוני (@edu-haifa.org.il)'}
+                </span>
+              </button>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* התראות קופצות בחשבון המנהל בעת הוספת אתר או פרומפט חדש */}
+      {isAdminAuthorized && adminPopupAlerts.length > 0 && (
+        <aside
+          aria-label="התראות ניהול בזמן אמת"
+          className="fixed top-16 end-4 z-[80] w-[calc(100vw-2rem)] max-w-sm space-y-2.5"
+        >
+          {adminPopupAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              role="alert"
+              className={`rounded-2xl border-2 bg-slate-950 text-white p-3.5 shadow-[5px_5px_0px_#06b6d4] space-y-2 ${
+                alert.kind === 'site' ? 'border-lime-400' : 'border-pink-400'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      alert.kind === 'site'
+                        ? 'bg-lime-400 text-slate-950'
+                        : 'bg-pink-400 text-slate-950'
+                    }`}
+                  >
+                    {alert.kind === 'site' ? (
+                      <Globe className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <FileText className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-amber-300">
+                      <Bell className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>
+                        {alert.kind === 'site' ? 'התראת מנהל · אתר' : 'התראת מנהל · פרומפט'}
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-black text-white leading-snug mt-0.5">
+                      {alert.title}
+                    </p>
+                    <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                      {alert.subtitle}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="סגירת התראה"
+                  onClick={() =>
+                    setAdminPopupAlerts((prev) => prev.filter((item) => item.id !== alert.id))
+                  }
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminInitialTab(alert.targetTab);
+                    setIsAdminOpen(true);
+                    setAdminPopupAlerts((prev) => prev.filter((item) => item.id !== alert.id));
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black text-slate-950 cursor-pointer ${
+                    alert.kind === 'site'
+                      ? 'bg-lime-400 hover:bg-lime-300'
+                      : 'bg-pink-400 hover:bg-pink-300'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {alert.kind === 'site' ? 'פתח באישור אתרים' : 'פתח בניהול פרומפטים'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </aside>
+      )}
     </div>
   );
 }

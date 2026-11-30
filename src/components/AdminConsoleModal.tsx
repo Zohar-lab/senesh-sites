@@ -99,6 +99,7 @@ interface AdminConsoleModalProps {
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onOpenGuide?: (sectionId: GuideSectionId) => void;
+  initialTab?: 'prompts' | 'sites' | 'editors' | 'deploy';
 }
 
 interface PendingConfirm {
@@ -245,10 +246,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   onSignIn,
   onSignOut,
   onOpenGuide,
+  initialTab,
 }) => {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<'prompts' | 'sites' | 'editors' | 'deploy'>('prompts');
+  const [activeTab, setActiveTab] = useState<'prompts' | 'sites' | 'editors' | 'deploy'>(
+    initialTab || 'prompts'
+  );
   const [statusFilter, setStatusFilter] = useState<'הכל' | 'ממתין' | 'מאושר' | 'נדחה'>('הכל');
   const [tagFilter, setTagFilter] = useState<TagFilter>('הכל');
   const [siteSearch, setSiteSearch] = useState<string>('');
@@ -376,6 +380,12 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setIsLoadingData(false);
     }
   };
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   useEffect(() => {
     if (isOpen && user) {
