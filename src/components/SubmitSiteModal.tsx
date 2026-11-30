@@ -65,7 +65,7 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
 
   if (!isOpen) return null;
 
-  const liveUrlCheck = siteUrl.trim() ? inspectGoogleSiteUrl(siteUrl, true) : null;
+  const liveUrlCheck = siteUrl.trim() ? inspectGoogleSiteUrl(siteUrl, false) : null;
 
   const toggleTag = (tag: SiteTag) => {
     setErrorMsg(null);
@@ -118,7 +118,7 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
     setErrorMsg(null);
 
     const trimmedTitle = title.trim();
-    const linkCheck = inspectGoogleSiteUrl(siteUrl, true);
+    const linkCheck = inspectGoogleSiteUrl(siteUrl, false);
     const normalizedImage = imageUrl.trim() ? normalizeHttpUrl(imageUrl) : '';
 
     if (!trimmedTitle) {
@@ -162,7 +162,7 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
     if (!linkCheck.isValid) {
       setErrorMsg(
         linkCheck.errorMessage ||
-          'אנא הדביקו קישור מפורסם ותקין של Google Sites (https://sites.google.com/...).'
+          'אנא הדביקו קישור מפורסם ותקין לאתר או למשחק (https://...).'
       );
       return;
     }
@@ -201,11 +201,24 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
       setSubmittedTitle(trimmedTitle);
       resetForm();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error && !err.message.startsWith('{')
-          ? err.message
-          : 'לא הצלחנו לשלוח את האתר כרגע. נסו שוב בעוד רגע.'
-      );
+      const raw = err instanceof Error ? err.message : String(err || '');
+      let detail = raw;
+      try {
+        const parsed = JSON.parse(raw) as { error?: string };
+        if (parsed?.error) detail = parsed.error;
+      } catch {
+        // שמירת ההודעה המקורית
+      }
+      const lower = detail.toLowerCase();
+      if (lower.includes('quota exceeded')) {
+        setErrorMsg('מכסת הפעולות היומית של מסד הנתונים הסתיימה להיום (המכסה מתאפסת מחר).');
+      } else if (lower.includes('permission') || lower.includes('insufficient')) {
+        setErrorMsg('שליחת האתר נחסמה על־ידי הרשאות מסד הנתונים. ודאו שכל השדות תקינים ונסו שוב.');
+      } else if (lower.includes('firebase') || lower.includes('offline')) {
+        setErrorMsg('חיבור מסד הנתונים (Firebase) אינו זמין כרגע. בדקו את ההגדרות ונסו שוב.');
+      } else {
+        setErrorMsg(detail || 'לא הצלחנו לשלוח את האתר כרגע. נסו שוב בעוד רגע.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -461,12 +474,12 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
                 <div className="sm:col-span-2 space-y-1.5">
                   <div className="flex items-center gap-1.5">
                     <label htmlFor="sub-url" className="block text-xs font-bold text-slate-800">
-                      קישור לאתר Google Sites המפורסם *
+                      קישור לאתר המפורסם (Google Sites, Gemini Canvas או כל קישור צפייה פתוח) *
                     </label>
                     <GuideInfoButton
                       sectionId="submit-site"
                       onOpenGuide={onOpenGuide}
-                      label="איך מפרסמים נכון ב-Google Sites ומעתיקים את הקישור?"
+                      label="איך מפרסמים נכון ומעתיקים את הקישור?"
                     />
                   </div>
                   <input
@@ -477,7 +490,7 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
                     maxLength={500}
                     value={siteUrl}
                     onChange={(e) => setSiteUrl(e.target.value)}
-                    placeholder="https://sites.google.com/edu-haifa.org.il/my-site"
+                    placeholder="https://sites.google.com/... או https://gemini.google.com/share/..."
                     className="w-full min-h-10 px-3 py-2 rounded-lg border-2 border-slate-300 text-sm font-mono focus:outline-none focus:border-slate-950"
                   />
                   {liveUrlCheck && (
@@ -494,7 +507,7 @@ export const SubmitSiteModal: React.FC<SubmitSiteModalProps> = ({
                       <span>
                         {!liveUrlCheck.isValid
                           ? liveUrlCheck.errorMessage
-                          : liveUrlCheck.warningMessage || 'קישור Google Sites תקין ומוכן לפרסום ✓'}
+                          : liveUrlCheck.warningMessage || 'הקישור תקין ומוכן לצירוף ✓'}
                       </span>
                     </div>
                   )}

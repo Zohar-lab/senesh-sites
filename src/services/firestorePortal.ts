@@ -412,7 +412,7 @@ export async function submitStudentSite(
   const docId = generateSafeDocId('site');
   const sanitized = sanitizeSiteInput(
     { ...input, status: 'ממתין', isFeatured: false },
-    { forcedStatus: 'ממתין', forceUnfeatured: true, requireGoogleSites: true }
+    { forcedStatus: 'ממתין', forceUnfeatured: true, requireGoogleSites: false }
   );
   const path = `games/${docId}`;
   const currentUser = auth?.currentUser;

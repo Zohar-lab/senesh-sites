@@ -45,12 +45,12 @@ import {
   subscribeUserPrompts,
 } from './services/firestorePortal';
 import {
+  formatGoogleAuthError,
   googleSignIn,
   initAuth,
   isOrgAccountEmail,
   isSuperAdminEmail,
   logout,
-  ORG_EMAIL_DOMAIN,
 } from './services/googleAuth';
 import {
   PortalPage,
@@ -130,6 +130,7 @@ export default function App() {
   const [adminPopupAlerts, setAdminPopupAlerts] = useState<AdminPopupAlert[]>([]);
   const [isOrgAlertCollapsed, setIsOrgAlertCollapsed] = useState<boolean>(false);
   const [orgAlertError, setOrgAlertError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [isLibraryOpen, setIsLibraryOpen] = useState<boolean>(false);
   const [studentPrompts, setStudentPrompts] = useState<SavedGamePromptItem[]>([]);
   const [isStudentPromptsLoading, setIsStudentPromptsLoading] = useState<boolean>(false);
@@ -418,9 +419,14 @@ export default function App() {
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
     setOrgAlertError(null);
+    setAuthError(null);
     try {
       const user = await googleSignIn();
       setAuthUser(user);
+    } catch (err) {
+      const friendly = formatGoogleAuthError(err);
+      setAuthError(friendly);
+      throw err;
     } finally {
       setIsSigningIn(false);
     }
@@ -429,19 +435,18 @@ export default function App() {
   const handleOrgAccountSignIn = async () => {
     setIsSigningIn(true);
     setOrgAlertError(null);
+    setAuthError(null);
     try {
-      const user = await googleSignIn({ orgHint: true });
+      const user = await googleSignIn();
       setAuthUser(user);
       if (!isOrgAccountEmail(user.email)) {
         setOrgAlertError(
-          `נבחר החשבון "${user.email || 'לא מזוהה'}". אנא בחרו חשבון ארגוני המסתיים ב-${ORG_EMAIL_DOMAIN}.`
+          `נבחר החשבון "${user.email || 'לא מזוהה'}". התחברתם לזיהוי, אך מומלץ לבחור את חשבון משרד החינוך או בית הספר.`
         );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || '');
-      if (!msg.toLowerCase().includes('popup-closed-by-user')) {
-        setOrgAlertError('ההתחברות לחשבון הארגוני לא הושלמה. נסו שוב.');
-      }
+      const friendly = formatGoogleAuthError(err);
+      setOrgAlertError(friendly);
     } finally {
       setIsSigningIn(false);
     }
@@ -631,7 +636,9 @@ export default function App() {
                 <button
                   type="button"
                   disabled={isSigningIn}
-                  onClick={() => void handleGoogleSignIn()}
+                  onClick={() => {
+                    void handleGoogleSignIn().catch(() => {});
+                  }}
                   className="hidden md:inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-900 text-slate-100 hover:border-lime-400 hover:text-lime-300 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -750,7 +757,7 @@ export default function App() {
                   disabled={isSigningIn}
                   onClick={() => {
                     setIsMobileMenuOpen(false);
-                    void handleGoogleSignIn();
+                    void handleGoogleSignIn().catch(() => {});
                   }}
                   className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-xs font-bold cursor-pointer disabled:opacity-60"
                 >
@@ -778,6 +785,27 @@ export default function App() {
       </header>
 
       <main id="top" className="flex-1">
+        {authError && (
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3">
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-rose-950 text-rose-100 border-2 border-rose-400 shadow-[4px_4px_0px_#e11d48] text-xs sm:text-sm font-bold"
+            >
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                <span>{authError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                aria-label="סגירת הודעת שגיאת התחברות"
+                className="p-1 rounded-lg hover:bg-rose-900 text-rose-200 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
         {activePage === 'sites' ? (
           <SitesCatalogPage
             sites={sites}
@@ -1272,7 +1300,7 @@ export default function App() {
         onClose={() => setGuideSectionId(null)}
       />
 
-      {/* התראה גדולה בצד המסך לתלמידים כל עוד אינם מחוברים לחשבון הארגוני (@edu-haifa.org.il) */}
+      {/* התראה בצד המסך לתלמידים כל עוד אינם מחוברים לזיהוי בחשבון הארגוני / משרד החינוך */}
       {showNonOrgSideAlert && (
         <aside
           role="alert"
@@ -1286,7 +1314,7 @@ export default function App() {
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border-2 border-amber-400 bg-slate-950 text-amber-300 shadow-[4px_4px_0px_#ec4899] text-xs font-black hover:bg-slate-900 cursor-pointer"
             >
               <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" aria-hidden="true" />
-              <span>לא מחוברים לחשבון הארגוני</span>
+              <span>לא מחוברים לזיהוי ארגוני</span>
             </button>
           ) : (
             <div className="w-80 sm:w-96 rounded-2xl border-4 border-amber-400 bg-slate-950 text-white shadow-[6px_6px_0px_#ec4899] p-4 sm:p-5 space-y-3">
@@ -1299,10 +1327,10 @@ export default function App() {
                     <p className="font-display text-sm sm:text-base font-black text-amber-300 leading-tight">
                       {authUser
                         ? 'מחוברים לחשבון פרטי (לא ארגוני)'
-                        : 'שימו לב! אינכם מחוברים לחשבון הארגוני'}
+                        : 'שימו לב! אינכם מחוברים לזיהוי תלמיד'}
                     </p>
                     <p className="text-[11px] font-bold text-slate-300 mt-0.5" dir="ltr">
-                      {authUser?.email ? authUser.email : ORG_EMAIL_DOMAIN}
+                      {authUser?.email ? authUser.email : 'חשבון בית הספר / משרד החינוך'}
                     </p>
                   </div>
                 </div>
@@ -1318,7 +1346,7 @@ export default function App() {
               </div>
 
               <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                כדי לשמור פרומפטים ב-Google Drive הארגוני ובספריית הענן של חנה סנש, יש להתחבר עם כתובת בית הספר (<span dir="ltr" className="font-mono font-bold text-cyan-300">{ORG_EMAIL_DOMAIN}</span>).
+                ההתחברות היא <strong className="text-lime-300">לשם זיהוי התלמיד בלבד</strong> (ללא גישה לדרייב), כדי לשמור את הפרומפטים שלכם בספריית בית הספר המרכזית תחת שמכם. התחברו עם חשבון בית הספר או משרד החינוך.
               </p>
 
               {orgAlertError && (
@@ -1338,8 +1366,8 @@ export default function App() {
                   {isSigningIn
                     ? 'פותח חלון התחברות...'
                     : authUser
-                      ? 'החלף לחשבון הארגוני (@edu-haifa.org.il)'
-                      : 'התחברות לחשבון הארגוני (@edu-haifa.org.il)'}
+                      ? 'החלף לחשבון משרד החינוך / בית הספר'
+                      : 'התחברות עם חשבון משרד החינוך / בית הספר'}
                 </span>
               </button>
             </div>

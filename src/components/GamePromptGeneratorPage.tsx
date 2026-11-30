@@ -54,18 +54,7 @@ import {
   subscribeUserPrompts,
   updateGamePromptInFirestore,
 } from '../services/firestorePortal';
-import {
-  clearInMemoryDriveAccessToken,
-  isOrgAccountEmail,
-  isSuperAdminEmail,
-  ORG_EMAIL_DOMAIN,
-  requestOrgDriveAccessToken,
-} from '../services/googleAuth';
-import {
-  DriveAuthExpiredError,
-  SavedDrivePromptFile,
-  savePromptFileToGoogleDrive,
-} from '../services/googleDrivePrompts';
+import { isSuperAdminEmail } from '../services/googleAuth';
 import {
   GamePromptWizardState,
   GameSimulatorTab,
@@ -328,9 +317,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
   const [openSaveMenuContext, setOpenSaveMenuContext] = useState<
     'panel' | 'expanded' | 'completion' | null
   >(null);
-  const [isSavingToDrive, setIsSavingToDrive] = useState(false);
-  const [savedDriveFile, setSavedDriveFile] = useState<SavedDrivePromptFile | null>(null);
-  const [driveSaveError, setDriveSaveError] = useState<string | null>(null);
 
   // שמירה בענן (Firestore) למשתמשים מחוברים + גיבוי/מצב אורח במכשיר
   const [cloudPrompts, setCloudPrompts] = useState<SavedGamePromptItem[]>([]);
@@ -403,7 +389,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     .trim()
     .toLowerCase();
   const isCloudUser = Boolean(isFirebaseConfigured && user?.uid && userEmail);
-  const isOrgUser = isOrgAccountEmail(userEmail);
 
   // סגירה אוטומטית של חלון ההתחברות ברגע שהמשתמש חובר בהצלחה
   useEffect(() => {
@@ -884,57 +869,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     showToast('קובץ הפרומפט ירד למחשב בהצלחה!');
   };
 
-  const handleSaveToOrgDrive = async (customText?: string, customTitle?: string) => {
-    const text = (customText ?? effectivePromptText).trim();
-    if (!text) {
-      showToast('אין תוכן פרומפט לשמירה בדרייב.');
-      return;
-    }
-
-    const promptTitle =
-      (customTitle ?? wizard.gameName.trim()) || `${activeTrack.nounDefinite} החדש שלי`;
-
-    setIsSavingToDrive(true);
-    setDriveSaveError(null);
-
-    try {
-      const uploadWithToken = async (forceRefresh: boolean) => {
-        const { accessToken } = await requestOrgDriveAccessToken(forceRefresh);
-        return savePromptFileToGoogleDrive({
-          accessToken,
-          promptTitle,
-          promptText: text,
-          trackLabel: activeTrack.shortLabel,
-        });
-      };
-
-      let savedFile: SavedDrivePromptFile;
-      try {
-        savedFile = await uploadWithToken(false);
-      } catch (err) {
-        if (err instanceof DriveAuthExpiredError) {
-          clearInMemoryDriveAccessToken();
-          savedFile = await uploadWithToken(true);
-        } else {
-          throw err;
-        }
-      }
-
-      setSavedDriveFile(savedFile);
-      setOpenSaveMenuContext(null);
-      showToast(`הקובץ "${savedFile.name}" נשמר ב-Google Drive הארגוני!`);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? formatAuthError(err)
-          : 'לא הצלחנו לשמור את הפרומפט ב-Google Drive הארגוני.';
-      setDriveSaveError(msg);
-      showToast(msg);
-    } finally {
-      setIsSavingToDrive(false);
-    }
-  };
-
   const openLibraryModal = (initialTab: 'save-current' | 'import-prompt' = 'save-current') => {
     setLibraryActionTab(initialTab);
     setLibraryPromptName(wizard.gameName.trim() || `${activeTrack.nounDefinite} החדש שלי`);
@@ -1067,11 +1001,12 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     try {
       const promptTitle =
         libraryPromptName.trim() || wizard.gameName.trim() || `${activeTrack.nounDefinite} החדש שלי`;
+      const savedStudentName = sanitizeStudentDisplayName(creatorFirstName.trim()) || 'תלמיד';
       const scope = await createPromptRecord({
         promptName: promptTitle,
         gameName: wizard.gameName.trim() || promptTitle,
         creationType: wizard.creationType || 'game',
-        creatorFirstName: creatorFirstName.trim() || 'תלמיד',
+        creatorFirstName: savedStudentName,
         className: creatorClassName.trim() || 'כללי',
         promptText: effectivePromptText,
         productionStatus: saveProductionStatus,
@@ -1085,8 +1020,8 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
         type: 'success',
         text:
           scope === 'cloud'
-            ? `הפרומפט "${promptTitle}" נשמר בהצלחה בענן ובספרייה שלך (וצוות המורים יכול לצפות בו)!`
-            : `הפרומפט "${promptTitle}" נשמר בספרייה המקומית במכשיר. התחברו עם Google לשמירה בענן.`,
+            ? `הפרומפט "${promptTitle}" נשמר בהצלחה בספריית בית הספר תחת השם "${savedStudentName}" (וגלוי למורה)!`
+            : `הפרומפט "${promptTitle}" נשמר מקומית במכשיר זה בלבד. כדי שיישמר בספריית בית הספר תחת שמכם, התחברו לזיהוי עם Google.`,
       });
       showToast(`הפרומפט "${promptTitle}" נשמר בספרייה!`);
     } catch (err) {
@@ -1410,7 +1345,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
             <span>שמור פרומט</span>
           </span>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-slate-900">
-            <span>העתקה, דרייב ארגוני, קובץ וספרייה</span>
+            <span>ספריית בית הספר, העתקה והורדה</span>
             {isMenuOpen ? (
               <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
             ) : (
@@ -1427,6 +1362,30 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               options?.menuAlignClass || 'mt-2'
             } rounded-2xl border-2 border-cyan-400 bg-[#0b1116] p-2 shadow-[0_12px_32px_rgba(0,0,0,0.6)] space-y-1.5`}
           >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpenSaveMenuContext(null);
+                openLibraryModal('save-current');
+              }}
+              className="w-full min-h-10 px-3 py-2 rounded-xl bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/45 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <FolderOpen className="w-4 h-4 text-pink-300 shrink-0" aria-hidden="true" />
+                <span>
+                  <span className="block text-xs font-black text-pink-200">
+                    שמור בספריית בית הספר (תחת שם התלמיד)
+                  </span>
+                  <span className="block text-[10px] text-slate-300">
+                    {isCloudUser
+                      ? `נשמר בספרייה המרכזית תחת ${creatorFirstName || userEmail} לצפייה והפקת אתר`
+                      : 'נדרשת התחברות קצרה לזיהוי — נשמר בספריית המורה תחת שמכם'}
+                  </span>
+                </span>
+              </span>
+            </button>
+
             <button
               type="button"
               role="menuitem"
@@ -1456,34 +1415,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
             <button
               type="button"
               role="menuitem"
-              disabled={isSavingToDrive}
-              onClick={() => void handleSaveToOrgDrive()}
-              className="w-full min-h-10 px-3 py-2 rounded-xl bg-cyan-400/15 hover:bg-cyan-400/25 border border-cyan-400/45 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <span className="flex items-center gap-2.5">
-                {isSavingToDrive ? (
-                  <RefreshCw className="w-4 h-4 text-cyan-300 animate-spin shrink-0" aria-hidden="true" />
-                ) : (
-                  <Cloud className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  <span className="block text-xs font-black text-cyan-200">
-                    {isSavingToDrive
-                      ? 'שומר קובץ ב-Google Drive הארגוני...'
-                      : 'שמור קובץ בדרייב הארגוני (Google Drive)'}
-                  </span>
-                  <span className="block text-[10px] text-slate-300">
-                    {isOrgUser
-                      ? `מחובר לחשבון הארגוני (${userEmail})`
-                      : `ייפתח חיבור ל-Google Drive בחשבון ${ORG_EMAIL_DOMAIN}`}
-                  </span>
-                </span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
               onClick={() => {
                 handleDownloadTxt();
                 setOpenSaveMenuContext(null);
@@ -1498,30 +1429,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                   </span>
                   <span className="block text-[10px] text-slate-400">
                     שומר עותק של הפרומפט כקובץ טקסט על המחשב
-                  </span>
-                </span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpenSaveMenuContext(null);
-                openLibraryModal('save-current');
-              }}
-              className="w-full min-h-10 px-3 py-2 rounded-xl bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/45 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors"
-            >
-              <span className="flex items-center gap-2.5">
-                <FolderOpen className="w-4 h-4 text-pink-300 shrink-0" aria-hidden="true" />
-                <span>
-                  <span className="block text-xs font-black text-pink-200">
-                    שמור בספריית הפרומטים והאתרים שלי
-                  </span>
-                  <span className="block text-[10px] text-slate-300">
-                    {isCloudUser
-                      ? 'נשמר בספריית הענן שלך לצפייה והפקת אתר על־ידי המורה'
-                      : 'נשמר בספרייה (התחברו לחשבון הארגוני לשמירה בענן)'}
                   </span>
                 </span>
               </span>
@@ -1544,54 +1451,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 </span>
               </button>
             )}
-          </div>
-        )}
-
-        {(savedDriveFile || driveSaveError) && (
-          <div
-            role={driveSaveError ? 'alert' : 'status'}
-            className={`mt-2 p-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-              driveSaveError
-                ? 'bg-rose-950/70 border-rose-500 text-rose-100'
-                : 'bg-emerald-950/70 border-emerald-500 text-emerald-100'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {driveSaveError ? (
-                <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
-              )}
-              <span className="truncate font-bold">
-                {driveSaveError
-                  ? driveSaveError
-                  : `נשמר בדרייב הארגוני: ${savedDriveFile?.name}`}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {!driveSaveError && savedDriveFile?.webViewLink && (
-                <a
-                  href={savedDriveFile.webViewLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[11px]"
-                >
-                  <span>פתח בדרייב</span>
-                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                </a>
-              )}
-              <button
-                type="button"
-                aria-label="סגירת הודעת דרייב"
-                onClick={() => {
-                  setDriveSaveError(null);
-                  setSavedDriveFile(null);
-                }}
-                className="p-1 rounded hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
           </div>
         )}
       </div>
@@ -3475,7 +3334,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
             {!isCloudUser && isFirebaseConfigured && (
               <div className="rounded-2xl bg-amber-400/15 border border-amber-400/60 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
                 <span>
-                  כדי לשמור בענן ושגם המורה/המנהל יראו את הפרומפטים שלך, התחברו עם Google.
+                  ההתחברות היא לזיהוי התלמיד בלבד — כדי שהפרומפט יישמר בספריית בית הספר תחת שמכם ויופיע גם למורה.
                 </span>
                 <button
                   type="button"
@@ -3484,7 +3343,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black cursor-pointer shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isSigningIn ? 'מתחבר...' : 'התחבר עם Google בחזית'}</span>
+                  <span>{isSigningIn ? 'מתחבר...' : 'התחבר לזיהוי עם Google'}</span>
                 </button>
               </div>
             )}
@@ -3589,11 +3448,12 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                       htmlFor="library-creator-first-name"
                       className="block text-[11px] font-black text-slate-300 mb-1"
                     >
-                      שם פרטי (ללא שם משפחה)
+                      שם התלמיד/ה (לשמירה בספרייה תחת שמכם) *
                     </label>
                     <input
                       id="library-creator-first-name"
                       type="text"
+                      required
                       value={creatorFirstName}
                       onChange={(e) => setCreatorFirstName(e.target.value)}
                       placeholder="למשל: נועם"
@@ -4256,15 +4116,6 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                                 >
                                   <Copy className="w-3 h-3" aria-hidden="true" />
                                   <span>העתק</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isSavingToDrive}
-                                  onClick={() => void handleSaveToOrgDrive(item.promptText, title)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-cyan-400/15 hover:bg-cyan-400/25 text-cyan-300 border border-cyan-400/50 font-black text-xs cursor-pointer disabled:opacity-60"
-                                >
-                                  <Cloud className="w-3 h-3" aria-hidden="true" />
-                                  <span>שמור בדרייב</span>
                                 </button>
                                 <button
                                   type="button"

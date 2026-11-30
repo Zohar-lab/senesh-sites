@@ -9,142 +9,109 @@ import { auth, firebaseConfigError } from './firebaseApp';
 // כתובת הסופר אדמין הקבועה של הפורטל בחשבון הארגוני
 export const SUPER_ADMIN_EMAIL = '1001974053@edu-haifa.org.il';
 export const ORG_EMAIL_DOMAIN = '@edu-haifa.org.il';
-export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 
-// טוקן הגישה ל-Google Drive נשמר בזיכרון בלבד (לעולם לא ב-localStorage / sessionStorage)
-let inMemoryDriveAccessToken: string | null = null;
-let inMemoryDriveTokenEmail: string | null = null;
+const PERSONAL_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'yahoo.co.il',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'msn.com',
+  'walla.co.il',
+  'walla.com',
+  'icloud.com',
+  'me.com',
+  'proton.me',
+  'protonmail.com',
+]);
 
-function createGoogleProvider(options?: { orgOnlyHint?: boolean }): GoogleAuthProvider {
-  const p = new GoogleAuthProvider();
-  for (const scope of SCOPES) {
-    p.addScope(scope);
-  }
-  const customParams: Record<string, string> = {
+// התחברות Google בסיסית לצורך זיהוי בלבד (ללא בקשת הרשאות Drive או Workspace חיצוניות)
+function createIdentityProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({
     prompt: 'select_account',
-  };
-  if (options?.orgOnlyHint) {
-    customParams.hd = 'edu-haifa.org.il';
-  }
-  p.setCustomParameters(customParams);
-  return p;
+  });
+  return provider;
 }
 
-const provider = createGoogleProvider();
-const orgDriveProvider = createGoogleProvider({ orgOnlyHint: true });
+const provider = createIdentityProvider();
 
+/**
+ * בודק האם כתובת המייל שייכת לחשבון ארגוני של בית הספר או משרד החינוך
+ * (למשל @edu-haifa.org.il, @*.edu.il, @*.k12.il, @*.gov.il, @*.org.il).
+ */
 export function isOrgAccountEmail(email?: string | null): boolean {
-  return (email || '').trim().toLowerCase().endsWith(ORG_EMAIL_DOMAIN);
+  const clean = (email || '').trim().toLowerCase();
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx <= 0 || atIdx === clean.length - 1) return false;
+  const domain = clean.slice(atIdx + 1);
+  if (PERSONAL_EMAIL_DOMAINS.has(domain)) return false;
+
+  return (
+    domain === 'edu-haifa.org.il' ||
+    domain.endsWith('.edu.il') ||
+    domain.endsWith('.k12.il') ||
+    domain.endsWith('.gov.il') ||
+    domain.endsWith('.org.il') ||
+    domain.endsWith('.ac.il') ||
+    domain.includes('edu') ||
+    domain.includes('education') ||
+    domain.includes('hinuch')
+  );
 }
 
-export function clearInMemoryDriveAccessToken(): void {
-  inMemoryDriveAccessToken = null;
-  inMemoryDriveTokenEmail = null;
-}
-
-export function getInMemoryDriveAccessToken(expectedEmail?: string | null): string | null {
-  if (!inMemoryDriveAccessToken) return null;
-  if (
-    expectedEmail &&
-    inMemoryDriveTokenEmail &&
-    expectedEmail.trim().toLowerCase() !== inMemoryDriveTokenEmail.trim().toLowerCase()
-  ) {
-    return null;
+export function formatGoogleAuthError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const lower = msg.toLowerCase();
+  if (lower.includes('popup-blocked')) {
+    return 'הדפדפן חסם את חלון ההתחברות הקופץ. אפשרו חלונות קופצים לאתר ונסו שוב.';
   }
-  return inMemoryDriveAccessToken;
+  if (lower.includes('popup-closed-by-user')) {
+    return 'חלון ההתחברות של Google נסגר לפני השלמת הכניסה. נסו שוב.';
+  }
+  if (lower.includes('cancelled-popup-request')) {
+    return 'נפתחה בקשת התחברות חדשה. השלימו את הכניסה בחלון שנפתח.';
+  }
+  if (lower.includes('unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return `הדומיין "${host}" עדיין לא מאושר בהגדרות Firebase Authentication (Authorized domains).`;
+  }
+  if (lower.includes('operation-not-allowed')) {
+    return 'התחברות Google עדיין לא מופעלת בהגדרות Firebase Authentication של הפרויקט.';
+  }
+  if (lower.includes('network-request-failed')) {
+    return 'בעיית תקשורת בעת ההתחברות ל-Google. בדקו את החיבור לאינטרנט ונסו שוב.';
+  }
+  return msg || 'אירעה שגיאה בהתחברות לחשבון Google.';
 }
 
 export const initAuth = (onUserChanged?: (user: User | null) => void) => {
   if (!auth) {
-    clearInMemoryDriveAccessToken();
     onUserChanged?.(null);
     return () => {};
   }
 
   return onAuthStateChanged(auth, (user: User | null) => {
-    if (!user) {
-      clearInMemoryDriveAccessToken();
-    } else if (
-      inMemoryDriveTokenEmail &&
-      user.email &&
-      inMemoryDriveTokenEmail.toLowerCase() !== user.email.trim().toLowerCase()
-    ) {
-      clearInMemoryDriveAccessToken();
-    }
     onUserChanged?.(user);
   });
 };
 
-export const googleSignIn = async (options?: { orgHint?: boolean }): Promise<User> => {
+export const googleSignIn = async (): Promise<User> => {
   if (!auth) {
     throw new Error(firebaseConfigError || 'חיבור Firebase אינו זמין בסביבה זו.');
   }
 
-  const chosenProvider = options?.orgHint ? orgDriveProvider : provider;
-  const result = await signInWithPopup(auth, chosenProvider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  if (credential?.accessToken) {
-    inMemoryDriveAccessToken = credential.accessToken;
-    inMemoryDriveTokenEmail = (result.user.email || '').trim().toLowerCase() || null;
-  } else {
-    clearInMemoryDriveAccessToken();
+  try {
+    const result = await signInWithPopup(auth, provider);
+    return result.user;
+  } catch (err) {
+    throw new Error(formatGoogleAuthError(err));
   }
-  return result.user;
-};
-
-/**
- * מוודא שיש טוקן חי בזיכרון עבור Google Drive בחשבון הארגוני (@edu-haifa.org.il).
- * אם המשתמש לא מחובר לחשבון ארגוני או שטוקן הזיכרון פג — פותח חלון התחברות ומבקש הרשאת Drive.
- */
-export const requestOrgDriveAccessToken = async (
-  forceRefresh = false
-): Promise<{ user: User; accessToken: string }> => {
-  if (!auth) {
-    throw new Error(firebaseConfigError || 'חיבור Firebase אינו זמין בסביבה זו.');
-  }
-
-  const currentUser = auth.currentUser;
-  const currentEmail = (currentUser?.email || '').trim().toLowerCase();
-
-  if (
-    !forceRefresh &&
-    currentUser &&
-    isOrgAccountEmail(currentEmail) &&
-    inMemoryDriveAccessToken &&
-    (!inMemoryDriveTokenEmail || inMemoryDriveTokenEmail === currentEmail)
-  ) {
-    return {
-      user: currentUser,
-      accessToken: inMemoryDriveAccessToken,
-    };
-  }
-
-  const result = await signInWithPopup(auth, orgDriveProvider);
-  const signedEmail = (result.user.email || '').trim().toLowerCase();
-  if (!isOrgAccountEmail(signedEmail)) {
-    clearInMemoryDriveAccessToken();
-    throw new Error(
-      `התחברתם עם "${signedEmail || 'חשבון לא מזוהה'}". לשמירה ב-Google Drive הארגוני יש לבחור חשבון בית-ספרי (${ORG_EMAIL_DOMAIN}).`
-    );
-  }
-
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  if (!credential?.accessToken) {
-    clearInMemoryDriveAccessToken();
-    throw new Error('לא התקבלה הרשאת גישה ל-Google Drive. נסו להתחבר מחדש ולאשר את השמירה.');
-  }
-
-  inMemoryDriveAccessToken = credential.accessToken;
-  inMemoryDriveTokenEmail = signedEmail;
-
-  return {
-    user: result.user,
-    accessToken: credential.accessToken,
-  };
 };
 
 export const logout = async () => {
-  clearInMemoryDriveAccessToken();
   if (auth) {
     await auth.signOut();
   }
