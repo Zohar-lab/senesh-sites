@@ -58,7 +58,7 @@ import {
   updateSiteInFirestore,
   upsertImportedSitesToFirestore,
 } from '../services/firestorePortal';
-import { isSuperAdminEmail, SUPER_ADMIN_EMAIL } from '../services/googleAuth';
+import { formatGoogleAuthError, isSuperAdminEmail, SUPER_ADMIN_EMAIL } from '../services/googleAuth';
 import { uploadSiteCoverToStorage } from '../services/sitePreviewStorage';
 import { getCreationTrackConfig, MAGIC_CREATION_TRACKS } from '../data/magicGeneratorConfig';
 import {
@@ -553,29 +553,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     try {
       await onSignIn();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('unauthorized-domain')) {
-        const currentHost = window.location.hostname || 'zohar-lab.github.io';
-        setStatusMessage({
-          type: 'error',
-          text: `הדומיין "${currentHost}" עדיין לא מאושר להתחברות ב-Firebase. היכנסו ל-Firebase Console → Authentication → Settings → Authorized domains והוסיפו את ${currentHost}.`,
-        });
-      } else if (msg.includes('popup-closed-by-user')) {
-        setStatusMessage({
-          type: 'error',
-          text: 'חלון ההתחברות נסגר לפני השלמת הכניסה. נסו שוב.',
-        });
-      } else if (msg.includes('popup-blocked')) {
-        setStatusMessage({
-          type: 'error',
-          text: 'הדפדפן חסם את חלון ההתחברות הקופץ. אפשרו חלונות קופצים עבור אתר זה ונסו שוב.',
-        });
-      } else {
-        setStatusMessage({
-          type: 'error',
-          text: `ההתחברות נכשלה: ${msg}`,
-        });
-      }
+      setStatusMessage({
+        type: 'error',
+        text: formatGoogleAuthError(err),
+      });
     }
   };
 

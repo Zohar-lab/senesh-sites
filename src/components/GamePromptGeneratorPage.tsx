@@ -54,7 +54,7 @@ import {
   subscribeUserPrompts,
   updateGamePromptInFirestore,
 } from '../services/firestorePortal';
-import { isSuperAdminEmail } from '../services/googleAuth';
+import { formatGoogleAuthError, isSuperAdminEmail } from '../services/googleAuth';
 import {
   GamePromptWizardState,
   GameSimulatorTab,
@@ -230,25 +230,6 @@ function formatHebrewDate(isoString: string): string {
   } catch {
     return '';
   }
-}
-
-function formatAuthError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err || '');
-  const lower = msg.toLowerCase();
-  if (lower.includes('popup-blocked')) {
-    return 'הדפדפן חסם את חלון ההתחברות הקופץ. אפשרו חלונות קופצים עבור אתר זה ולחצו על "פתח חלון התחברות בחזית".';
-  }
-  if (lower.includes('popup-closed-by-user')) {
-    return 'חלון ההתחברות של Google נסגר לפני השלמת הכניסה. לחצו למטה כדי לפתוח אותו מחדש.';
-  }
-  if (lower.includes('cancelled-popup-request')) {
-    return 'נפתחה בקשת התחברות חדשה. השלימו את הכניסה בחלון החדש.';
-  }
-  if (lower.includes('unauthorized-domain')) {
-    const host = typeof window !== 'undefined' ? window.location.hostname : '';
-    return `הדומיין "${host}" עדיין לא מאושר בהגדרות Firebase Authentication (Authorized domains).`;
-  }
-  return msg || 'אירעה שגיאה בהתחברות לחשבון Google.';
 }
 
 function formatFirestoreWriteError(err: unknown, emailVerified?: boolean): string {
@@ -577,7 +558,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       }
     } catch (err) {
       if (attemptId === signInAttemptRef.current) {
-        setAuthDialogError(formatAuthError(err));
+        setAuthDialogError(formatGoogleAuthError(err));
       }
     }
   };

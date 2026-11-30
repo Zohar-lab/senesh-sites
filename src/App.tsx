@@ -782,7 +782,7 @@ export default function App() {
 
       <main id="top" className="flex-1">
         {authError && (
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3">
+          <div className="sticky top-16 z-30 max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3">
             <div
               role="alert"
               className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-rose-950 text-rose-100 border-2 border-rose-400 shadow-[4px_4px_0px_#e11d48] text-xs sm:text-sm font-bold"

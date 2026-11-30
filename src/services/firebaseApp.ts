@@ -49,16 +49,21 @@ function cleanConfigValue(raw?: string): string {
 
 const localConfig = extractLocalConfig();
 
+const resolvedProjectId =
+  cleanConfigValue(localConfig.projectId) ||
+  cleanConfigValue(import.meta.env.VITE_FIREBASE_PROJECT_ID);
+
+const resolvedAuthDomain =
+  cleanConfigValue(localConfig.authDomain) ||
+  cleanConfigValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) ||
+  (resolvedProjectId ? `${resolvedProjectId}.firebaseapp.com` : '');
+
 const resolvedConfig = {
   apiKey:
     cleanConfigValue(localConfig.apiKey) ||
     cleanConfigValue(import.meta.env.VITE_FIREBASE_API_KEY),
-  authDomain:
-    cleanConfigValue(localConfig.authDomain) ||
-    cleanConfigValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
-  projectId:
-    cleanConfigValue(localConfig.projectId) ||
-    cleanConfigValue(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  authDomain: resolvedAuthDomain,
+  projectId: resolvedProjectId,
   storageBucket:
     cleanConfigValue(localConfig.storageBucket) ||
     cleanConfigValue(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
@@ -80,6 +85,9 @@ export const isFirebaseConfigured = Boolean(
 export const isFirebaseStorageConfigured = Boolean(
   isFirebaseConfigured && resolvedConfig.storageBucket
 );
+
+export const resolvedFirebaseProjectId = resolvedConfig.projectId;
+export const resolvedFirebaseAuthDomain = resolvedConfig.authDomain;
 
 export const firebaseConfigError = isFirebaseConfigured
   ? null
