@@ -88,7 +88,12 @@ export type MagicCreationType =
   | 'quiz'
   | 'poster'
   | 'escape-room'
-  | 'museum';
+  | 'museum'
+  | 'science'
+  | 'hebrew'
+  | 'english'
+  | 'mafteach-halev'
+  | 'math-upper';
 
 export type PresentationFocus = 'hobby' | 'research';
 

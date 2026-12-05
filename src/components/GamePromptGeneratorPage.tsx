@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Award,
   BookOpen,
+  Calculator,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -16,11 +18,14 @@ import {
   Download,
   ExternalLink,
   FileText,
+  FlaskConical,
   FolderOpen,
   Gamepad2,
   Globe,
   HardDrive,
+  HeartHandshake,
   KeyRound,
+  Languages,
   Layers,
   Lightbulb,
   Link2,
@@ -29,6 +34,7 @@ import {
   MoreHorizontal,
   Pause,
   Pencil,
+  PenTool,
   Play,
   Plus,
   PlusCircle,
@@ -67,9 +73,11 @@ import { GuideSectionId } from '../data/portalGuide';
 import {
   buildFinalPromptText,
   createDefaultWizardState,
+  evaluatePromptWizardSummary,
   getCreationTrackConfig,
   MAGIC_CREATION_TRACKS,
   parsePromptTextIntoWizardState,
+  PromptWizardSummaryReport,
 } from '../data/magicGeneratorConfig';
 import {
   GAME_GENERATOR_URL,
@@ -128,6 +136,16 @@ function renderTrackIcon(type: MagicCreationType, className = 'w-6 h-6') {
       return <KeyRound className={className} aria-hidden="true" />;
     case 'museum':
       return <Compass className={className} aria-hidden="true" />;
+    case 'science':
+      return <FlaskConical className={className} aria-hidden="true" />;
+    case 'hebrew':
+      return <PenTool className={className} aria-hidden="true" />;
+    case 'english':
+      return <Languages className={className} aria-hidden="true" />;
+    case 'mafteach-halev':
+      return <HeartHandshake className={className} aria-hidden="true" />;
+    case 'math-upper':
+      return <Calculator className={className} aria-hidden="true" />;
     case 'game':
     default:
       return <Gamepad2 className={className} aria-hidden="true" />;
@@ -179,6 +197,36 @@ const TRACK_CARD_ACCENTS: Record<
     iconBg: 'bg-sky-400 text-slate-950',
     titleText: 'text-sky-300',
     ctaText: 'text-sky-300',
+  },
+  science: {
+    border: 'border-teal-400/60 hover:border-teal-400',
+    iconBg: 'bg-teal-400 text-slate-950',
+    titleText: 'text-teal-300',
+    ctaText: 'text-teal-300',
+  },
+  hebrew: {
+    border: 'border-indigo-400/60 hover:border-indigo-400',
+    iconBg: 'bg-indigo-400 text-slate-950',
+    titleText: 'text-indigo-300',
+    ctaText: 'text-indigo-300',
+  },
+  english: {
+    border: 'border-blue-400/60 hover:border-blue-400',
+    iconBg: 'bg-blue-400 text-slate-950',
+    titleText: 'text-blue-300',
+    ctaText: 'text-blue-300',
+  },
+  'mafteach-halev': {
+    border: 'border-rose-400/60 hover:border-rose-400',
+    iconBg: 'bg-rose-400 text-slate-950',
+    titleText: 'text-rose-300',
+    ctaText: 'text-rose-300',
+  },
+  'math-upper': {
+    border: 'border-orange-400/60 hover:border-orange-400',
+    iconBg: 'bg-orange-400 text-slate-950',
+    titleText: 'text-orange-300',
+    ctaText: 'text-orange-300',
   },
 };
 
@@ -282,6 +330,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     createDefaultWizardState('game')
   );
   const [showPreMenu, setShowPreMenu] = useState(true);
+  const [isSummaryStep, setIsSummaryStep] = useState(false);
+  const [summaryReport, setSummaryReport] = useState<PromptWizardSummaryReport | null>(null);
+  const [summaryStale, setSummaryStale] = useState(false);
   const [isManualEdited, setIsManualEdited] = useState(false);
   const [manualPromptText, setManualPromptText] = useState('');
   const [activeLoadedPromptId, setActiveLoadedPromptId] = useState<string | null>(null);
@@ -639,7 +690,10 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       setIsManualEdited(false);
       setManualPromptText('');
       setActiveLoadedPromptId(null);
+      setSummaryReport(null);
+      setSummaryStale(false);
     }
+    setIsSummaryStep(false);
     setShowPreMenu(false);
     setMobilePane('wizard');
     showToast(`נבחר מסלול: ${selectedTrack.title}`);
@@ -647,6 +701,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
 
   const applyStepExample = (patch: Partial<GamePromptWizardState>, label: string) => {
     setWizard((prev) => ({ ...prev, ...patch }));
+    setSummaryStale(true);
     showToast(`מילאנו את הדוגמה "${label}" בשלב ${wizard.currentStep} — אפשר לערוך ולהתאים!`);
   };
 
@@ -703,16 +758,21 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     value: GamePromptWizardState[K]
   ) => {
     setWizard((prev) => ({ ...prev, [field]: value }));
+    if (field !== 'currentStep' && field !== 'simulatorTab') {
+      setSummaryStale(true);
+    }
   };
 
   const handleManualPromptChange = (nextText: string) => {
     setIsManualEdited(true);
     setManualPromptText(nextText);
+    setSummaryStale(true);
   };
 
   const handleResetToWizardAuto = () => {
     setIsManualEdited(false);
     setManualPromptText('');
+    setSummaryStale(true);
     showToast('הפרומפט סונכרן מחדש עם שלבי האשף!');
   };
 
@@ -746,6 +806,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       setManualPromptText(rawText);
     }
 
+    setIsSummaryStep(false);
+    setSummaryReport(null);
+    setSummaryStale(false);
     setShowPreMenu(false);
     setIsExpandedEditorOpen(false);
     setIsExportModalOpen(false);
@@ -783,6 +846,21 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       case 'museum':
         generated = `שער המוזיאון פתוח בפניכם! השתמשו ב-${controls} כדי לסייר בין המוצגים ולחוות: ${win}.`;
         break;
+      case 'science':
+        generated = `ברוכים הבאים למעבדת "${name}"! שערו מה יקרה, שנו את המדדים בעזרת ${controls} וגלו איך ${win}.`;
+        break;
+      case 'hebrew':
+        generated = `מוכנים לחקור את השפה ב"${name}"? לחצו בעזרת ${controls}, היעזרו ברמזים ונסו ${win}!`;
+        break;
+      case 'english':
+        generated = `Welcome to "${name}"! השתמשו ב-${controls} כדי לתרגל אנגלית ולהצליח: ${win}.`;
+        break;
+      case 'mafteach-halev':
+        generated = `שמחים שהצטרפתם ל"${name}"! קראו את הסיפורים בעזרת ${controls}, הציצו בבועת הרגש ובחרו תגובה מהלב.`;
+        break;
+      case 'math-upper':
+        generated = `מוכנים לאתגר "${name}"? פתרו בנחת בעזרת ${controls}, היעזרו בדף הטיוטה והגיעו אל היעד: ${win}.`;
+        break;
       case 'game':
       default: {
         const obs = wizard.conflictObstacle.trim() || 'מהמכשולים';
@@ -803,6 +881,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       creationType: activeTrack.id,
       currentStep: 7,
     });
+    setIsSummaryStep(false);
+    setSummaryReport(null);
+    setSummaryStale(false);
     setShowPreMenu(false);
     setIsManualEdited(false);
     setManualPromptText('');
@@ -814,6 +895,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
 
   const handleResetWizard = () => {
     setWizard(createDefaultWizardState(activeTrack.id, wizard.presentationFocus || 'research'));
+    setIsSummaryStep(false);
+    setSummaryReport(null);
+    setSummaryStale(false);
     setIsManualEdited(false);
     setManualPromptText('');
     setActiveLoadedPromptId(null);
@@ -1276,6 +1360,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     }
 
     setActiveLoadedPromptId(item.storageScope === 'cloud' || !isCloudUser ? item.id : null);
+    setIsSummaryStep(false);
+    setSummaryReport(null);
+    setSummaryStale(false);
     setShowPreMenu(false);
     setIsLibraryOpen(false);
     setIsAllPromptsOpen(false);
@@ -1290,12 +1377,34 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPromptToLoad]);
 
+  const handleRunSummaryAssessment = () => {
+    const report = evaluatePromptWizardSummary(wizard, {
+      isManualEdited,
+      manualPromptText,
+    });
+    setSummaryReport(report);
+    setSummaryStale(false);
+    if (report.tier === 'champion' || report.tier === 'ready') {
+      launchConfetti();
+    }
+    showToast('הסיכום והמשוב על בניית הפרומפט מוכנים!');
+  };
+
+  const handleJumpToStepFromSummary = (stepNum: number) => {
+    setIsSummaryStep(false);
+    updateField('currentStep', stepNum);
+  };
+
   const handleNextStep = () => {
+    if (isSummaryStep) {
+      launchConfetti();
+      setIsCompletionModalOpen(true);
+      return;
+    }
     if (wizard.currentStep < 7) {
       updateField('currentStep', wizard.currentStep + 1);
     } else {
-      launchConfetti();
-      setIsCompletionModalOpen(true);
+      setIsSummaryStep(true);
     }
   };
 
@@ -1602,7 +1711,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     : 'bg-slate-900 text-slate-300 border-slate-700'
                 }`}
               >
-                {activeTrack.shortLabel} (שלב {wizard.currentStep}/7)
+                {isSummaryStep ? `${activeTrack.shortLabel} (סיכום)` : `${activeTrack.shortLabel} (שלב ${wizard.currentStep}/7)`}
               </button>
               <button
                 type="button"
@@ -1638,14 +1747,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               ברוכים הבאים למחולל קסם — מה תרצו ליצור היום?
             </h2>
             <p className="text-xs sm:text-base text-slate-200 max-w-3xl mx-auto leading-relaxed">
-              בחרו את סוג היצירה שמתאים לכם. כל השאלות, הדוגמאות, התצוגה המקדימה והפרומפט הסופי יתאימו את עצמם אוטומטית לבחירה שלכם!
+              בחרו את סוג היצירה שמתאים לכם (כולל מסלולי מדעים, שפה, אנגלית, מפתח הלב ומתמטיקה ד׳–ו׳). כל השאלות, הדוגמאות, התצוגה המקדימה ושלב הסיכום יתאימו את עצמם אוטומטית!
             </p>
             <div className="flex justify-center pt-1">
               <GuideInfoButton
                 sectionId="generator-tracks"
                 onOpenGuide={onOpenGuide}
                 variant="neon"
-                label="איך בוחרים סוג יצירה? מדריך והשוואה בין 7 הפרומפטים"
+                label="איך בוחרים סוג יצירה? מדריך והשוואה בין 12 הפרומפטים"
               />
             </div>
           </div>
@@ -1737,24 +1846,27 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                   מסלול: {activeTrack.title} · בחירת שלב
                 </span>
                 <span className="text-xs font-black text-lime-300 tabular-nums">
-                  {wizard.currentStep} / 7
+                  {isSummaryStep ? 'שלב סיכום' : `${wizard.currentStep} / 7`}
                 </span>
               </div>
               <div
                 role="tablist"
                 aria-label={`שלבי בניית ${activeTrack.nounDefinite}`}
-                className="grid grid-cols-7 gap-1.5"
+                className="grid grid-cols-4 sm:grid-cols-8 gap-1.5"
               >
                 {activeTrack.steps.map((step) => {
-                  const isActive = step.num === wizard.currentStep;
-                  const isDone = step.num < wizard.currentStep;
+                  const isActive = !isSummaryStep && step.num === wizard.currentStep;
+                  const isDone = isSummaryStep || step.num < wizard.currentStep;
                   return (
                     <button
                       key={step.num}
                       type="button"
                       role="tab"
                       aria-selected={isActive}
-                      onClick={() => updateField('currentStep', step.num)}
+                      onClick={() => {
+                        setIsSummaryStep(false);
+                        updateField('currentStep', step.num);
+                      }}
                       className={`py-1.5 px-1 rounded-xl border font-black text-xs transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
                         isActive
                           ? 'bg-lime-400 text-slate-950 border-lime-400 shadow-[0_0_10px_rgba(163,230,53,0.35)]'
@@ -1770,6 +1882,22 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isSummaryStep}
+                  onClick={() => setIsSummaryStep(true)}
+                  className={`py-1.5 px-1 rounded-xl border font-black text-xs transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                    isSummaryStep
+                      ? 'bg-amber-400 text-slate-950 border-amber-400 shadow-[0_0_10px_rgba(250,204,21,0.35)]'
+                      : summaryReport && !summaryStale
+                        ? 'bg-emerald-400/15 text-emerald-300 border-emerald-400 hover:bg-emerald-400/25'
+                        : 'bg-[#0b1116] text-amber-300 border-amber-400/50 hover:border-amber-400'
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="text-[10px] font-bold">סיכום</span>
+                </button>
               </div>
             </div>
 
@@ -1778,34 +1906,42 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               <div className="flex-1 min-w-[180px]">
                 <div className="flex items-center gap-2">
                   <h2 className="text-base sm:text-xl font-black text-lime-300">
-                    {activeStepMeta.title}
+                    {isSummaryStep ? 'שלב סיכום · משוב ובדיקת הפרומפט' : activeStepMeta.title}
                   </h2>
                   <GuideInfoButton
-                    sectionId={activeStepHelp.guideSectionId}
+                    sectionId={isSummaryStep ? 'generator-summary' : activeStepHelp.guideSectionId}
                     onOpenGuide={onOpenGuide}
                     variant="neon"
-                    label={`הסבר ורציונל לשלב ${wizard.currentStep}`}
+                    label={
+                      isSummaryStep
+                        ? 'הסבר ורציונל לשלב הסיכום'
+                        : `הסבר ורציונל לשלב ${wizard.currentStep}`
+                    }
                   />
                 </div>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  {activeStepMeta.subtitle}
+                  {isSummaryStep
+                    ? 'בדקו בעזרת הכפתור למטה עד כמה הפרומפט שלכם מפורט ומוכן — תקבלו משוב מעודד וטיפים מהירים לשיפור!'
+                    : activeStepMeta.subtitle}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowStepHelp((prev) => !prev)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-colors shrink-0 ${
-                  showStepHelp
-                    ? 'bg-cyan-400/20 text-cyan-200 border-cyan-400'
-                    : 'bg-slate-900 text-cyan-300 border-slate-700 hover:bg-slate-800'
-                }`}
-              >
-                <Lightbulb className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
-                <span>{showStepHelp ? 'הסתר עזרה' : 'עזרה ודוגמאות'}</span>
-              </button>
+              {!isSummaryStep && (
+                <button
+                  type="button"
+                  onClick={() => setShowStepHelp((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-colors shrink-0 ${
+                    showStepHelp
+                      ? 'bg-cyan-400/20 text-cyan-200 border-cyan-400'
+                      : 'bg-slate-900 text-cyan-300 border-slate-700 hover:bg-slate-800'
+                  }`}
+                >
+                  <Lightbulb className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                  <span>{showStepHelp ? 'הסתר עזרה' : 'עזרה ודוגמאות'}</span>
+                </button>
+              )}
             </div>
 
-            {showStepHelp && (
+            {!isSummaryStep && showStepHelp && (
               <div className="mb-3.5 rounded-xl border border-cyan-400/40 bg-[#0b1116]/90 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-cyan-300">
@@ -1847,7 +1983,170 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            {wizard.currentStep === 1 && (
+            {isSummaryStep ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-amber-400/60 bg-[#0b1116] p-4 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <h3 className="text-sm sm:text-base font-black text-amber-300">
+                        מוכנים לבדיקת הסיכום של {activeTrack.nounDefinite}?
+                      </h3>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        לחיצה על הכפתור תסרוק את כל 7 השלבים שמילאתם ותציג משוב בונה ומעודד על רמת המענה שלכם.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRunSummaryAssessment}
+                      className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow-[0_0_18px_rgba(250,204,21,0.3)] transition-all active:scale-95 cursor-pointer shrink-0"
+                    >
+                      <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {summaryReport
+                          ? summaryStale
+                            ? 'עדכן סיכום ומשוב'
+                            : 'בצע סיכום מחדש'
+                          : 'סכם והצג משוב על הפרומפט'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {summaryStale && summaryReport && (
+                    <div
+                      role="status"
+                      className="rounded-xl bg-cyan-400/10 border border-cyan-400/40 px-3 py-2 text-xs text-cyan-200 font-bold"
+                    >
+                      עדכנתם פרטים מאז הבדיקה הקודמת — לחצו על &quot;עדכן סיכום ומשוב&quot; כדי לראות את הסיכום החדש!
+                    </div>
+                  )}
+                </div>
+
+                {summaryReport ? (
+                  <div className="space-y-4">
+                    {/* כרטיס סיכום כללי מעודד */}
+                    <div
+                      className={`rounded-2xl border-2 p-4 space-y-2 ${
+                        summaryReport.tier === 'champion' || summaryReport.tier === 'ready'
+                          ? 'bg-emerald-950/35 border-emerald-400/70'
+                          : 'bg-cyan-950/30 border-cyan-400/60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-2 text-sm sm:text-base font-black text-lime-300">
+                          <Sparkles className="w-5 h-5 text-amber-300 shrink-0" aria-hidden="true" />
+                          <span>{summaryReport.tierTitle}</span>
+                        </div>
+                        <span className="text-xs font-extrabold text-slate-200 tabular-nums">
+                          {summaryReport.completedCount} מתוך 7 שלבים מוכנים ({summaryReport.detailedCount} מפורטים במיוחד)
+                        </span>
+                      </div>
+                      <p className="text-sm font-bold text-white">
+                        {summaryReport.encouragingHeadline}
+                      </p>
+                      <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                        {summaryReport.encouragingMessage}
+                      </p>
+                    </div>
+
+                    {/* נקודות חוזק */}
+                    <div className="rounded-2xl border border-lime-400/40 bg-[#0b1116] p-4 space-y-2">
+                      <h4 className="text-xs sm:text-sm font-black text-lime-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>מה כבר מצוין בפרומפט שלכם:</span>
+                      </h4>
+                      <ul className="space-y-1.5 text-xs sm:text-sm text-slate-200">
+                        {summaryReport.strengths.map((item, idx) => (
+                          <li key={idx} className="flex items-start gap-2 leading-relaxed">
+                            <span className="text-lime-300 font-black shrink-0" aria-hidden="true">
+                              ✓
+                            </span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* הצעות בונות לשדרוג */}
+                    {summaryReport.suggestions.length > 0 && (
+                      <div className="rounded-2xl border border-amber-400/40 bg-[#0b1116] p-4 space-y-2.5">
+                        <h4 className="text-xs sm:text-sm font-black text-amber-300 flex items-center gap-1.5">
+                          <Lightbulb className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>רעיונות קטנים לשדרוג (אם מתחשק לכם):</span>
+                        </h4>
+                        <div className="space-y-2">
+                          {summaryReport.suggestions.map((tip) => (
+                            <div
+                              key={tip.stepNum}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2.5"
+                            >
+                              <div className="text-xs text-slate-200 leading-relaxed">
+                                <strong className="text-amber-200">
+                                  שלב {tip.stepNum} ({tip.stepTitle}):{' '}
+                                </strong>
+                                <span>{tip.message}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleJumpToStepFromSummary(tip.stepNum)}
+                                className="min-h-8 px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer shrink-0 whitespace-nowrap"
+                              >
+                                לשלב {tip.stepNum}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* פירוט מהיר לכל 7 השלבים */}
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-black text-cyan-300">
+                        פירוט רמת המענה בכל 7 השלבים:
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {summaryReport.stepAssessments.map((step) => {
+                          const statusColor =
+                            step.status === 'strong'
+                              ? 'border-emerald-400/50 bg-emerald-950/20 text-emerald-300'
+                              : step.status === 'good'
+                                ? 'border-cyan-400/40 bg-cyan-950/20 text-cyan-300'
+                                : 'border-amber-400/50 bg-amber-950/20 text-amber-300';
+                          return (
+                            <button
+                              key={step.stepNum}
+                              type="button"
+                              onClick={() => handleJumpToStepFromSummary(step.stepNum)}
+                              className={`text-right rounded-xl border p-3 hover:brightness-110 transition-all cursor-pointer space-y-1 ${statusColor}`}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs font-black">
+                                <span>
+                                  {step.stepNum}. {step.shortLabel}
+                                </span>
+                                <span className="text-[10px] font-bold">{step.statusLabel}</span>
+                              </div>
+                              <p className="text-[11px] text-slate-200 leading-snug font-normal">
+                                {step.feedback}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-slate-700 bg-[#0b1116]/60 p-6 text-center space-y-2">
+                    <p className="text-sm font-bold text-slate-200">
+                      הסיכום ממתין ללחיצה שלכם!
+                    </p>
+                    <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                      לחצו על הכפתור הצהוב למעלה (&quot;סכם והצג משוב על הפרומפט&quot;) כדי לראות אילו חלקים יצאו מעולה ומה עוד כדאי לחזק.
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {!isSummaryStep && wizard.currentStep === 1 && (
               <div className="space-y-4">
                 {activeTrack.id === 'presentation' && (
                   <div className="space-y-1.5">
@@ -1926,7 +2225,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            {wizard.currentStep === 2 && (
+            {!isSummaryStep && wizard.currentStep === 2 && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
@@ -1998,7 +2297,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            {wizard.currentStep === 3 && (
+            {!isSummaryStep && wizard.currentStep === 3 && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
@@ -2051,7 +2350,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            {wizard.currentStep === 4 && (
+            {!isSummaryStep && wizard.currentStep === 4 && (
               <div className="space-y-3.5">
                 <div>
                   <label
@@ -2104,7 +2403,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            {wizard.currentStep === 5 && (
+            {!isSummaryStep && wizard.currentStep === 5 && (
               <div className="space-y-3">
                 <div>
                   <label
@@ -2154,7 +2453,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            {wizard.currentStep === 6 && (
+            {!isSummaryStep && wizard.currentStep === 6 && (
               <div className="space-y-4">
                 <div>
                   <span className="block text-xs font-black text-cyan-300 mb-1.5">
@@ -2196,7 +2495,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            {wizard.currentStep === 7 && (
+            {!isSummaryStep && wizard.currentStep === 7 && (
               <div className="space-y-3.5">
                 <div>
                   <label
@@ -2243,17 +2542,22 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               </div>
             )}
 
-            <div className="mt-6 pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+            <div className="mt-6 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                disabled={wizard.currentStep <= 1}
-                onClick={() =>
-                  updateField('currentStep', Math.max(1, wizard.currentStep - 1))
-                }
+                disabled={!isSummaryStep && wizard.currentStep <= 1}
+                onClick={() => {
+                  if (isSummaryStep) {
+                    setIsSummaryStep(false);
+                    updateField('currentStep', 7);
+                  } else {
+                    updateField('currentStep', Math.max(1, wizard.currentStep - 1));
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-3 rounded-2xl bg-[#0b1116] hover:bg-slate-800 text-slate-200 border border-slate-700 font-extrabold text-xs sm:text-sm transition-all disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
               >
                 <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>לשלב הקודם</span>
+                <span>{isSummaryStep ? 'חזרה לשלב 7' : 'לשלב הקודם'}</span>
               </button>
 
               <button
@@ -2262,19 +2566,25 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 className="inline-flex items-center gap-1.5 px-5 sm:px-7 py-3 rounded-2xl bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-xs sm:text-sm shadow-[0_0_18px_rgba(163,230,53,0.3)] transition-all active:scale-95 cursor-pointer"
               >
                 <span>
-                  {wizard.currentStep >= 7 ? 'סיימתי! פתח חלון סיום ושמירה' : 'לשלב הבא'}
+                  {isSummaryStep
+                    ? 'סיימתי! פתח חלון סיום ושמירה'
+                    : wizard.currentStep >= 7
+                      ? 'לשלב הסיכום והמשוב'
+                      : 'לשלב הבא'}
                 </span>
-                {wizard.currentStep < 7 ? (
+                {!isSummaryStep && wizard.currentStep < 7 ? (
                   <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-                ) : (
+                ) : isSummaryStep ? (
                   <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
                 )}
               </button>
             </div>
           </div>
 
-          {/* חלון הגשה לפורטל מופיע כאן במיוחד בשלב הסיום כדי להפחית עומס בשלבים 1–6 */}
-          {wizard.currentStep === 7 && (
+          {/* חלון הגשה לפורטל מופיע בשלב 7 ובשלב הסיכום */}
+          {(isSummaryStep || wizard.currentStep === 7) && (
             <div className="rounded-2xl bg-slate-900 border-2 border-cyan-400/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs sm:text-sm text-slate-200">
                 <strong className="text-cyan-300 font-black">
@@ -2699,6 +3009,269 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     </>
                   )}
                 </>
+              ) : activeTrack.id === 'science' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-teal-300 font-bold">
+                        <span>מעבדת מדעים</span>
+                        <span>{wizard.artStyle}</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-teal-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'תצפית, השערה וניסוי אינטראקטיבי עם מדדים'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-teal-400 text-slate-950 text-center font-black text-xs">
+                        התחל תצפית וניסוי
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-teal-300">מעבדה פעילה</span>
+                        <span className="text-amber-300">{wizard.dimension}</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-teal-400/40 text-xs text-slate-200 space-y-2">
+                        <div className="font-black text-lime-300">
+                          {wizard.conflictObstacle.trim() || 'שאלת חקר: מה קורה כשמשנים את המדד?'}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-300 bg-slate-900 rounded-lg px-2.5 py-1.5">
+                          <span>מדד משתנה</span>
+                          <span className="font-mono text-teal-300 font-bold">25° / פעיל</span>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-lime-300">מסקנה מדעית ותובנה</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>{wizard.winCondition.trim() || 'מסקנת הניסוי מוכנה לבדיקה!'}</div>
+                        <div className="text-teal-300">{wizard.hardLevel}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-teal-400 text-slate-950 text-center font-black text-xs">
+                        איפוס לניסוי נוסף
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'hebrew' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-indigo-300 font-bold">
+                        <span>פעילות שפה (עברית)</span>
+                        <span>{wizard.artStyle}</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-indigo-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'מילים, שורשים, פתגמים ומשפטים בכיף'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-indigo-400 text-slate-950 text-center font-black text-xs">
+                        התחל הרפתקת שפה
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-indigo-300">כרטיס תרגול #2</span>
+                        <span className="text-amber-300">רמז שורש זמין</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-indigo-400/40 text-xs text-slate-200 space-y-2">
+                        <p className="font-bold text-white line-clamp-2">
+                          {wizard.conflictObstacle.trim() || 'זהו את המילים השייכות לאותה משפחת שורש:'}
+                        </p>
+                        <div className="flex justify-center gap-2 text-[11px] font-black">
+                          <span className="px-2.5 py-1 rounded-lg bg-indigo-400/20 border border-indigo-400/50 text-indigo-200">כתיבה</span>
+                          <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">מכתב</span>
+                          <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">סיפור</span>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-indigo-300">שלבים במחסן המילים</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>1. {wizard.easyLevel}</div>
+                        <div>2. {wizard.mediumLevel}</div>
+                        <div>3. {wizard.hardLevel}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-indigo-400 text-slate-950 text-center font-black text-xs">
+                        כתבו משפט משלכם
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'english' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-blue-300 font-bold">
+                        <span>English Studio</span>
+                        <span>RTL + LTR</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-blue-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'Practice English words and short sentences with Hebrew hints'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-blue-400 text-slate-950 text-center font-black text-xs">
+                        Start English Game
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-blue-300">Word Challenge</span>
+                        <span className="text-amber-300">Hint בעברית</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-blue-400/40 text-xs text-slate-200 space-y-2">
+                        <div dir="ltr" className="text-left font-bold text-white">
+                          Choose the matching word:
+                        </div>
+                        <div dir="ltr" className="grid grid-cols-2 gap-1.5 text-[11px] font-black">
+                          <div className="py-1.5 rounded-lg bg-blue-400/20 border border-blue-400/50 text-blue-200 text-center">Apple</div>
+                          <div className="py-1.5 rounded-lg bg-slate-800 text-slate-200 text-center">Water</div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-blue-300">רמות ומילון עזר בעברית</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>{wizard.easyLevel}</div>
+                        <div>{wizard.mediumLevel}</div>
+                        <div>{wizard.hardLevel}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-blue-400 text-slate-950 text-center font-black text-xs">
+                        Hint / הצג פירוש בעברית
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'mafteach-halev' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-rose-300 font-bold">
+                        <span>שיעור מפתח הלב</span>
+                        <span>ערכים ואמפתיה</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-rose-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'דילמות אמיתיות מהחיים ושיח מכבד מהלב'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-rose-400 text-slate-950 text-center font-black text-xs">
+                        פתיחת מעגל הדילמות
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-rose-300">דילמה לשיח</span>
+                        <span className="text-amber-300">בועת הלב</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-rose-400/40 text-xs text-slate-200 space-y-2">
+                        <p className="line-clamp-2 text-white font-bold">
+                          {wizard.conflictObstacle.trim() || 'חבר יושב בצד בהפסקה — מה נבחר לעשות?'}
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-black">
+                          <div className="py-1.5 px-2 rounded-lg bg-rose-400/20 border border-rose-400/50 text-rose-200 text-center">להזמין בחיוך</div>
+                          <div className="py-1.5 px-2 rounded-lg bg-slate-800 text-slate-200 text-center">הצץ בבועת הרגש</div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-rose-300">תובנה מרכזית לשיעור</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>{wizard.winCondition.trim() || 'כל בחירה מכבדת מוסיפה שייכות בכיתה'}</div>
+                        <div className="text-rose-200">{wizard.loseCondition.trim() || 'בכל שלב אפשר לעצור ולשוחח'}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-rose-400 text-slate-950 text-center font-black text-xs">
+                        נקודה לשיח כיתתי
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : activeTrack.id === 'math-upper' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-orange-300 font-bold">
+                        <span>מתמטיקה ד׳–ו׳</span>
+                        <span>3 רמות</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-orange-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || 'שברים, אחוזים, הנדסה ובעיות מילוליות'}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-orange-400 text-slate-950 text-center font-black text-xs">
+                        התחל אתגר חשבון
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-orange-300">משימה #2 · רמת ה׳</span>
+                        <span className="text-cyan-300">דף טיוטה פתוח</span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-orange-400/40 text-xs text-slate-200 space-y-2">
+                        <p className="font-bold text-white line-clamp-2">
+                          {wizard.conflictObstacle.trim() || 'חשבו את חלק השבר המתאים להזמנה:'}
+                        </p>
+                        <div className="flex justify-center gap-2 font-mono text-xs font-black text-orange-200" dir="ltr">
+                          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700">1/2 + 1/4 = ?</span>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-orange-300">מדרג ד׳–ו׳ והסבר דרך</div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div>{wizard.easyLevel}</div>
+                        <div>{wizard.mediumLevel}</div>
+                        <div>{wizard.hardLevel}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-orange-400 text-slate-950 text-center font-black text-xs">
+                        פתח לוח טיוטה ורמז
+                      </div>
+                    </>
+                  )}
+                </>
               ) : (
                 <>
                   {wizard.simulatorTab === 'menu' && (
@@ -3058,7 +3631,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 <div>
                   <div className="text-sm font-black text-white">החלף סוג יצירה במחולל קסם</div>
                   <div className="text-xs text-slate-400">
-                    מעבר בין משחק, מצגת נושא, סיפור, חידון, כרזה, חדר בריחה או מיני-מוזיאון
+                    מעבר בין כל 12 סוגי היצירה (כולל מדעים, שפה, אנגלית, מפתח הלב ומתמטיקה ד׳–ו׳)
                   </div>
                 </div>
               </button>

@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Globe,
   Info,
   MessageSquarePlus,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Star,
   Users,
   X,
@@ -29,6 +32,72 @@ interface SiteShowcaseModalProps {
   onOpenGuide?: (sectionId: GuideSectionId) => void;
 }
 
+interface GuidedFeedbackPoint {
+  id: 'liked' | 'clarity' | 'learned' | 'working' | 'tip';
+  num: number;
+  question: string;
+  helper: string;
+  placeholder: string;
+  prefix: string;
+  quickOptions: string[];
+}
+
+const GUIDED_FEEDBACK_POINTS: GuidedFeedbackPoint[] = [
+  {
+    id: 'liked',
+    num: 1,
+    question: 'מה הכי אהבת באתר או במשחק?',
+    helper: 'ספרו מה עשה לכם כיף: העיצוב, הצבעים, הרעיון או המשחק.',
+    placeholder: 'למשל: אהבתי את הצבעים ואת הדמות...',
+    prefix: 'אהבתי במיוחד:',
+    quickOptions: ['העיצוב והצבעים יפים', 'הרעיון ממש יצירתי', 'כיף לשחק ולגלות'],
+  },
+  {
+    id: 'clarity',
+    num: 2,
+    question: 'האם היה קל להבין מה עושים?',
+    helper: 'האם הכפתורים, ההסברים והשמות היו ברורים?',
+    placeholder: 'למשל: הכול היה ברור וקל למצוא...',
+    prefix: 'נוחות והסברים:',
+    quickOptions: ['היה קל וברור מיד', 'קצת התלבטתי בהתחלה'],
+  },
+  {
+    id: 'learned',
+    num: 3,
+    question: 'מה גילית או למדת חדש?',
+    helper: 'איזה מידע, שאלה או עובדה עניינו אתכם בתוצר?',
+    placeholder: 'למשל: למדתי עובדה חדשה ומעניינת...',
+    prefix: 'למדתי ש:',
+    quickOptions: ['גיליתי דברים חדשים', 'השאלות והתוכן מעניינים'],
+  },
+  {
+    id: 'working',
+    num: 4,
+    question: 'האם הכול עבד טוב ונפתח בקלות?',
+    helper: 'בדקו אם הדפים, התמונות והמשחק פעלו בלי תקלה.',
+    placeholder: 'למשל: הכול נפתח ועבד מעולה...',
+    prefix: 'תפקוד:',
+    quickOptions: ['הכול עבד מצוין', 'כדאי לבדוק כפתור אחד'],
+  },
+  {
+    id: 'tip',
+    num: 5,
+    question: 'איזה טיפ חברי לשדרוג יש לך ליוצר?',
+    helper: 'רעיון קטן ומכבד שיכול להפוך את התוצר לעוד יותר טוב.',
+    placeholder: 'למשל: אולי להוסיף עוד שלב או תמונה...',
+    prefix: 'טיפ ממני:',
+    quickOptions: ['להוסיף עוד שאלה או שלב', 'להוסיף עוד תמונה או הסבר', 'ממש מושלם ככה!'],
+  },
+];
+
+const EMPTY_GUIDED_ANSWERS: Record<GuidedFeedbackPoint['id'], string> = {
+  liked: '',
+  clarity: '',
+  learned: '',
+  working: '',
+  tip: '',
+};
+
 export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
   site,
   feedbacks,
@@ -38,12 +107,14 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
 }) => {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  // שדות טופס המשוב (שם פרטי + כינוי בלבד)
+  // שדות טופס המשוב (שם פרטי בלבד, ללא שם משפחה וללא כינוי)
   const [firstName, setFirstName] = useState('');
-  const [nickname, setNickname] = useState('');
   const [playerGrade, setPlayerGrade] = useState('');
   const [rating, setRating] = useState<number>(5);
   const [comment, setComment] = useState('');
+  const [isGuidedHelperOpen, setIsGuidedHelperOpen] = useState(false);
+  const [guidedAnswers, setGuidedAnswers] =
+    useState<Record<GuidedFeedbackPoint['id'], string>>(EMPTY_GUIDED_ANSWERS);
   const [moderationError, setModerationError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<boolean>(false);
   const [isSubmittingFeedback, setIsSubmittingFeedback] = useState<boolean>(false);
@@ -51,10 +122,11 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
   useEffect(() => {
     if (!site) return;
     setFirstName('');
-    setNickname('');
     setPlayerGrade('');
     setRating(5);
     setComment('');
+    setIsGuidedHelperOpen(false);
+    setGuidedAnswers(EMPTY_GUIDED_ANSWERS);
     setModerationError(null);
     setSubmitSuccess(false);
   }, [site?.id, site?.imageUrl]);
@@ -89,12 +161,27 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
       ? feedbacks.reduce((sum, item) => sum + item.rating, 0) / feedbacks.length
       : null;
 
+  const hasAnyGuidedAnswer = Object.values(guidedAnswers).some((val) => val.trim().length > 0);
+
+  const handleApplyGuidedToComment = () => {
+    const parts = GUIDED_FEEDBACK_POINTS.map((point) => {
+      const val = guidedAnswers[point.id].trim();
+      return val ? `${point.prefix} ${val}` : '';
+    }).filter(Boolean);
+
+    if (parts.length === 0) return;
+
+    const combined = parts.join(' | ').slice(0, 350);
+    setComment(combined);
+    if (moderationError) setModerationError(null);
+    if (submitSuccess) setSubmitSuccess(false);
+  };
+
   const handleFeedbackSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSubmitSuccess(false);
 
     const trimmedFirst = firstName.trim();
-    const trimmedNickname = nickname.trim();
     const trimmedGrade = playerGrade.trim();
     const trimmedComment = comment.trim();
 
@@ -105,12 +192,12 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
 
     if (/\s+/.test(trimmedFirst)) {
       setModerationError(
-        'לשמירה על פרטיותכם, בשדה השם הפרטי יש לכתוב מילה אחת בלבד (ללא שם משפחה). ניתן להוסיף כינוי בשדה שליד.'
+        'לשמירה על פרטיותכם, בשדה השם הפרטי יש לכתוב מילה אחת בלבד (ללא שם משפחה).'
       );
       return;
     }
 
-    const displayName = formatStudentFirstNameAndNickname(trimmedFirst, trimmedNickname);
+    const displayName = formatStudentFirstNameAndNickname(trimmedFirst);
     if (!displayName) {
       setModerationError('אנא כתבו שם פרטי תקין.');
       return;
@@ -143,10 +230,11 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
       });
 
       setFirstName('');
-      setNickname('');
       setPlayerGrade('');
       setRating(5);
       setComment('');
+      setGuidedAnswers(EMPTY_GUIDED_ANSWERS);
+      setIsGuidedHelperOpen(false);
       setSubmitSuccess(true);
     } catch (err) {
       setModerationError(
@@ -431,45 +519,24 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
 
                   <div>
                     <label
-                      htmlFor="fb-nickname"
+                      htmlFor="fb-player-grade"
                       className="block text-xs font-semibold text-slate-700 mb-1"
                     >
-                      כינוי (לא חובה)
+                      שכבה / אורח (לא חובה)
                     </label>
                     <input
-                      id="fb-nickname"
+                      id="fb-player-grade"
                       type="text"
-                      value={nickname}
+                      value={playerGrade}
                       onChange={(e) => {
-                        setNickname(e.target.value);
+                        setPlayerGrade(e.target.value);
                         if (moderationError) setModerationError(null);
                       }}
-                      maxLength={16}
-                      placeholder="למשל: אלוף הקוד"
+                      maxLength={15}
+                      placeholder="למשל: שכבה ד׳ / הורה"
                       className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="fb-player-grade"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    שכבה / אורח (לא חובה)
-                  </label>
-                  <input
-                    id="fb-player-grade"
-                    type="text"
-                    value={playerGrade}
-                    onChange={(e) => {
-                      setPlayerGrade(e.target.value);
-                      if (moderationError) setModerationError(null);
-                    }}
-                    maxLength={15}
-                    placeholder="למשל: שכבה ד׳ / הורה"
-                    className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
                 </div>
 
                 <div>
@@ -500,13 +567,127 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="fb-comment"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
+                {/* הרחבה נפתחת: 5 נקודות שעוזרות לתלמידים לכתוב משוב מפרגן ובונה */}
+                <div className="rounded-xl border border-blue-200 bg-blue-50/60 overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={isGuidedHelperOpen}
+                    aria-controls="fb-guided-helper-panel"
+                    onClick={() => setIsGuidedHelperOpen((prev) => !prev)}
+                    className="w-full min-h-10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-right text-xs font-bold text-blue-900 hover:bg-blue-100/70 transition-colors cursor-pointer"
                   >
-                    המשוב שלך ליוצרים
-                  </label>
+                    <span className="inline-flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+                      <span>עזרה לכתיבת משוב: 5 נקודות על התוצר</span>
+                    </span>
+                    {isGuidedHelperOpen ? (
+                      <ChevronUp className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {isGuidedHelperOpen && (
+                    <div
+                      id="fb-guided-helper-panel"
+                      className="px-3.5 pb-3.5 pt-2 border-t border-blue-200 bg-white space-y-3"
+                    >
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        אפשר להיעזר ב-5 השאלות האלו כדי לכתוב משוב ברור ונעים ליוצרים — לבחור תשובה מהירה, לכתוב משפט קצר, ובסוף ללחוץ על הכפתור כדי להעביר למשוב:
+                      </p>
+
+                      <div className="space-y-3">
+                        {GUIDED_FEEDBACK_POINTS.map((point) => (
+                          <div
+                            key={point.id}
+                            className="pt-2.5 border-t border-slate-100 first:border-t-0 first:pt-0 space-y-1.5"
+                          >
+                            <label
+                              htmlFor={`fb-guided-${point.id}`}
+                              className="block text-xs font-bold text-slate-900"
+                            >
+                              {point.num}. {point.question}
+                            </label>
+                            <p className="text-[11px] text-slate-500 leading-snug">
+                              {point.helper}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {point.quickOptions.map((option) => {
+                                const isSelected = guidedAnswers[point.id].trim() === option;
+                                return (
+                                  <button
+                                    key={option}
+                                    type="button"
+                                    onClick={() =>
+                                      setGuidedAnswers((prev) => ({
+                                        ...prev,
+                                        [point.id]: isSelected ? '' : option,
+                                      }))
+                                    }
+                                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-blue-600 text-white border-blue-600'
+                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+                                    }`}
+                                  >
+                                    {option}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <input
+                              id={`fb-guided-${point.id}`}
+                              type="text"
+                              maxLength={85}
+                              value={guidedAnswers[point.id]}
+                              onChange={(e) =>
+                                setGuidedAnswers((prev) => ({
+                                  ...prev,
+                                  [point.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={point.placeholder}
+                              className="w-full min-h-9 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          disabled={!hasAnyGuidedAnswer}
+                          onClick={handleApplyGuidedToComment}
+                          className="min-h-9 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          צרף את הנקודות למשוב שלי
+                        </button>
+                        {hasAnyGuidedAnswer && (
+                          <button
+                            type="button"
+                            onClick={() => setGuidedAnswers(EMPTY_GUIDED_ANSWERS)}
+                            className="min-h-9 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                          >
+                            נקה נקודות
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label
+                      htmlFor="fb-comment"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      המשוב שלך ליוצרים
+                    </label>
+                    <span className="text-[11px] text-slate-400 tabular-nums">
+                      {comment.length}/350
+                    </span>
+                  </div>
                   <textarea
                     id="fb-comment"
                     rows={3}

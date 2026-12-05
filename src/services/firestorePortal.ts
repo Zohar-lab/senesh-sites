@@ -831,6 +831,11 @@ const VALID_CREATION_TYPES: MagicCreationType[] = [
   'poster',
   'escape-room',
   'museum',
+  'science',
+  'hebrew',
+  'english',
+  'mafteach-halev',
+  'math-upper',
 ];
 
 function normalizeCreationType(raw?: unknown): MagicCreationType {
