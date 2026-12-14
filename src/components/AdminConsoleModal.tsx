@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
+  ChevronLeft,
   CloudUpload,
   Copy,
   Database,
@@ -15,18 +16,21 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
+  FolderTree,
   Globe,
   ImagePlus,
-  Info,
   KeyRound,
+  Layers,
   LogOut,
-  Maximize2,
+  MessageSquare,
   Pencil,
   Plus,
   PlusCircle,
   RefreshCw,
   Search,
+  Settings2,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -58,8 +62,15 @@ import {
   updateSiteInFirestore,
   upsertImportedSitesToFirestore,
 } from '../services/firestorePortal';
-import { formatGoogleAuthError, isSuperAdminEmail, SUPER_ADMIN_EMAIL } from '../services/googleAuth';
-import { uploadSiteCoverToStorage } from '../services/sitePreviewStorage';
+import {
+  formatGoogleAuthError,
+  isSuperAdminEmail,
+  SUPER_ADMIN_EMAIL,
+} from '../services/googleAuth';
+import {
+  processComputerImageForUpload,
+  uploadSiteCoverToStorage,
+} from '../services/sitePreviewStorage';
 import { getCreationTrackConfig, MAGIC_CREATION_TRACKS } from '../data/magicGeneratorConfig';
 import {
   AuthorizedEditor,
@@ -74,9 +85,7 @@ import {
   exportSitesToCSV,
   inspectGoogleSiteUrl,
   normalizeHttpUrl,
-  normalizeTags,
   parseCSV,
-  parseCreatorsList,
   sanitizeStudentDisplayName,
   SITE_TAGS,
 } from '../utils/portalUtils';
@@ -100,7 +109,26 @@ interface AdminConsoleModalProps {
   onSignOut: () => Promise<void>;
   onOpenGuide?: (sectionId: GuideSectionId) => void;
   initialTab?: 'prompts' | 'sites' | 'editors' | 'deploy';
+  onOpenSiteManager?: (
+    site: StudentSiteItem | null,
+    initialTab?: 'details' | 'feedbacks'
+  ) => void;
+  adminRefreshNonce?: number;
 }
+
+type TreeNodeId =
+  | 'prompts:waiting'
+  | 'prompts:ready'
+  | 'prompts:all'
+  | 'sites:pending'
+  | 'sites:approved'
+  | 'sites:featured'
+  | 'sites:missing-image'
+  | 'sites:rejected'
+  | 'sites:all'
+  | 'tools:editors'
+  | 'tools:csv-media'
+  | 'tools:deploy';
 
 interface PendingConfirm {
   title: string;
@@ -109,32 +137,6 @@ interface PendingConfirm {
   isDestructive?: boolean;
   execute: () => Promise<void>;
 }
-
-interface SiteFormState {
-  title: string;
-  creatorsText: string;
-  creatorNote: string;
-  grade: string;
-  tags: SiteTag[];
-  isFeatured: boolean;
-  description: string;
-  siteUrl: string;
-  imageUrl: string;
-  status: string;
-}
-
-const EMPTY_SITE_FORM: SiteFormState = {
-  title: '',
-  creatorsText: '',
-  creatorNote: '',
-  grade: "ג'-ד'",
-  tags: ['חקר ומדע'],
-  isFeatured: false,
-  description: '',
-  siteUrl: '',
-  imageUrl: '',
-  status: 'מאושר',
-};
 
 interface AdminPromptFormState {
   creationType: MagicCreationType;
@@ -183,15 +185,21 @@ function deriveDefaultTagsFromPrompt(
   const combined = `${gameTitle} ${promptText}`;
   const detected: SiteTag[] = [];
   if (/מועצת|תלמידים|הנהג|קמפיין/.test(combined)) detected.push('מועצת תלמידים');
-  if (/חקר|מדע|חלל|טבע|חיות|סביבה/.test(combined)) detected.push('חקר ומדע');
+  if (/מדעים|ניסוי|מעבד|חומר|כוח/.test(combined)) detected.push('מדעים');
+  if (/חקר|חלל|טבע|חיות|סביבה/.test(combined)) detected.push('חקר ומדע');
+  if (/שפה|כתיב|שורש|קריאה|תחביר|עברית/.test(combined)) detected.push('שפה');
+  if (/אנגלית|english|vocabulary|words/i.test(combined)) detected.push('אנגלית');
+  if (/מפתח הלב|רגש|חברות|הקשבה|ערך|ערכים/.test(combined)) detected.push('מפתח הלב');
+  if (/מתמטיק|שבר|אחוז|הנדס|חילוק|כפל/.test(combined)) detected.push('מתמטיקה ד׳–ו׳');
   if (/בריחה|מנעול|חידות/.test(combined)) detected.push('חדר בריחה');
   if (/חידון|טריוויה|שאלון/.test(combined)) detected.push('חידון וטריוויה');
   if (/מצגת|שקופי/.test(combined)) detected.push('מצגת נושא');
   if (/מוזיאון|תערוכ|יומן מסע|שורשים|מורשת/.test(combined)) detected.push('מיני-מוזיאון');
-  if (/סיפור|עלילה|בחירות|מגזין|קריאה/.test(combined)) detected.push('סיפור ויצירה');
+  if (/סיפור|עלילה|בחירות|מגזין/.test(combined)) detected.push('סיפור ויצירה');
   if (/מחשב|רשת|קוד|תכנות|דיגיטל|רובוט/.test(combined)) detected.push('מחשבים ורשת');
   if (/כרזה|אינפוגרפ|מידע|אנציקלופד|מדריך|היסטור/.test(combined)) detected.push('כרזה ומידע');
   if (/חברה|המלצ|כיתה|קהילה/.test(combined)) detected.push('חברה וקהילה');
+
   const preferredTag = getCreationTrackConfig(creationType).defaultSiteTag;
   if (!detected.includes(preferredTag)) {
     detected.unshift(preferredTag);
@@ -238,6 +246,13 @@ function formatPromptDateTime(isoString?: string): string {
   }
 }
 
+function mapInitialTabToNode(tab?: 'prompts' | 'sites' | 'editors' | 'deploy'): TreeNodeId {
+  if (tab === 'sites') return 'sites:pending';
+  if (tab === 'editors') return 'tools:editors';
+  if (tab === 'deploy') return 'tools:deploy';
+  return 'prompts:waiting';
+}
+
 export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   isOpen,
   onClose,
@@ -247,31 +262,46 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   onSignOut,
   onOpenGuide,
   initialTab,
+  onOpenSiteManager,
+  adminRefreshNonce = 0,
 }) => {
   const csvInputRef = useRef<HTMLInputElement>(null);
+  const inspectorImageInputRef = useRef<HTMLInputElement>(null);
+  const canvasImageInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<'prompts' | 'sites' | 'editors' | 'deploy'>(
-    initialTab || 'prompts'
+  const [activeNode, setActiveNode] = useState<TreeNodeId>(() =>
+    mapInitialTabToNode(initialTab)
   );
-  const [statusFilter, setStatusFilter] = useState<'הכל' | 'ממתין' | 'מאושר' | 'נדחה'>('הכל');
-  const [tagFilter, setTagFilter] = useState<TagFilter>('הכל');
-  const [siteSearch, setSiteSearch] = useState<string>('');
-  const [onlyFeatured, setOnlyFeatured] = useState<boolean>(false);
+  const [openBranches, setOpenBranches] = useState<{
+    stage1: boolean;
+    stage2: boolean;
+    tools: boolean;
+  }>({ stage1: true, stage2: true, tools: true });
+
   const [adminSites, setAdminSites] = useState<StudentSiteItem[]>([]);
   const [adminPrompts, setAdminPrompts] = useState<SavedGamePromptItem[]>([]);
-  const [promptSearch, setPromptSearch] = useState<string>('');
-  const [promptStatusFilter, setPromptStatusFilter] = useState<'הכל' | PromptProductionStatus>('הכל');
-  const [expandedPromptId, setExpandedPromptId] = useState<string | null>(null);
-  const [expandedSiteId, setExpandedSiteId] = useState<string | null>(null);
+  const [editors, setEditors] = useState<AuthorizedEditor[]>([]);
+
+  const [selectedPromptId, setSelectedPromptId] = useState<string | null>(null);
+  const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
+  const [selectedPromptIds, setSelectedPromptIds] = useState<string[]>([]);
+
+  const [promptSearch, setPromptSearch] = useState('');
+  const [siteSearch, setSiteSearch] = useState('');
+  const [tagFilter, setTagFilter] = useState<TagFilter>('הכל');
+
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [canvasLaunchedPromptId, setCanvasLaunchedPromptId] = useState<string | null>(null);
   const [promptUrlDrafts, setPromptUrlDrafts] = useState<Record<string, string>>({});
-  const [selectedPromptIds, setSelectedPromptIds] = useState<string[]>([]);
-  const [editors, setEditors] = useState<AuthorizedEditor[]>([]);
+
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
+  const [previewActionSiteId, setPreviewActionSiteId] = useState<string | null>(null);
+  const [isGeneratingFormPreview, setIsGeneratingFormPreview] = useState(false);
+  const [canvasPreviewKind, setCanvasPreviewKind] =
+    useState<ResolvedPreviewKind>('smart-cover');
 
   const [newEditorEmail, setNewEditorEmail] = useState('');
   const [showSecretJson, setShowSecretJson] = useState(false);
@@ -284,23 +314,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     onAction?: () => void;
   } | null>(null);
 
-  const [showSiteForm, setShowSiteForm] = useState(false);
-  const [editingSite, setEditingSite] = useState<StudentSiteItem | null>(null);
-  const [siteForm, setSiteForm] = useState<SiteFormState>(EMPTY_SITE_FORM);
-  const [isGeneratingFormPreview, setIsGeneratingFormPreview] = useState(false);
-  const [formPreviewKind, setFormPreviewKind] = useState<ResolvedPreviewKind>('smart-cover');
-  const [previewActionSiteId, setPreviewActionSiteId] = useState<string | null>(null);
-
   const [promptModalMode, setPromptModalMode] = useState<'create' | 'edit' | null>(null);
-  const [editingAdminPrompt, setEditingAdminPrompt] = useState<SavedGamePromptItem | null>(null);
+  const [editingAdminPrompt, setEditingAdminPrompt] = useState<SavedGamePromptItem | null>(
+    null
+  );
   const [adminPromptForm, setAdminPromptForm] =
     useState<AdminPromptFormState>(EMPTY_ADMIN_PROMPT_FORM);
   const [adminPromptModalError, setAdminPromptModalError] = useState<string | null>(null);
 
-  const [pendingCanvasSite, setPendingCanvasSite] = useState<CanvasPendingSiteDraft | null>(null);
+  const [pendingCanvasSite, setPendingCanvasSite] =
+    useState<CanvasPendingSiteDraft | null>(null);
   const [canvasSiteModalError, setCanvasSiteModalError] = useState<string | null>(null);
-  const [canvasPreviewKind, setCanvasPreviewKind] =
-    useState<ResolvedPreviewKind>('smart-cover');
 
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
@@ -383,7 +407,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   useEffect(() => {
     if (isOpen && initialTab) {
-      setActiveTab(initialTab);
+      setActiveNode(mapInitialTabToNode(initialTab));
     }
   }, [isOpen, initialTab]);
 
@@ -391,7 +415,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (isOpen && user) {
       void loadConsoleData();
     }
-  }, [isOpen, user?.uid]);
+  }, [isOpen, user?.uid, adminRefreshNonce]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -403,8 +427,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setPendingCanvasSite(null);
       setCanvasSiteModalError(null);
       setCanvasLaunchedPromptId(null);
-      setExpandedPromptId(null);
-      setExpandedSiteId(null);
       setSelectedPromptIds([]);
     }
   }, [isOpen]);
@@ -445,40 +467,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (!activeFirebaseSecretConfig) return '';
     const masked: Record<string, string> = {};
     for (const [k, v] of Object.entries(activeFirebaseSecretConfig)) {
-      masked[k] = typeof v === 'string' && v.length > 6 ? `${v.slice(0, 4)}••••••••${v.slice(-3)}` : '••••••••';
+      masked[k] =
+        typeof v === 'string' && v.length > 6
+          ? `${v.slice(0, 4)}••••••••${v.slice(-3)}`
+          : '••••••••';
     }
     return JSON.stringify(masked, null, 2);
   }, [activeFirebaseSecretConfig]);
-
-  const handleCopyFirebaseSecret = async () => {
-    if (!firebaseSecretJson) return;
-    try {
-      await navigator.clipboard.writeText(firebaseSecretJson);
-      setCopiedSecret(true);
-      setStatusMessage({
-        type: 'success',
-        text: 'הגדרות FIREBASE_APPLET_CONFIG הועתקו ללוח. הדביקו אותן ב-GitHub Secrets.',
-      });
-      window.setTimeout(() => setCopiedSecret(false), 2500);
-    } catch {
-      setShowSecretJson(true);
-      setStatusMessage({
-        type: 'error',
-        text: 'לא ניתן להעתיק אוטומטית בדפדפן זה. הציגו את ההגדרה והעתיקו ידנית.',
-      });
-    }
-  };
-
-  const counts = useMemo(() => {
-    return {
-      all: adminSites.length,
-      pending: adminSites.filter((s) => s.status === 'ממתין').length,
-      approved: adminSites.filter((s) => s.status === 'מאושר').length,
-      rejected: adminSites.filter((s) => s.status === 'נדחה').length,
-      featured: adminSites.filter((s) => s.isFeatured).length,
-      missingImage: adminSites.filter((s) => !s.imageUrl.trim()).length,
-    };
-  }, [adminSites]);
 
   const siteByUrlMap = useMemo(() => {
     const map = new Map<string, StudentSiteItem>();
@@ -491,13 +486,85 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     return map;
   }, [adminSites]);
 
-  const filteredAdminSites = useMemo(() => {
+  const siteByPromptIdMap = useMemo(() => {
+    const map = new Map<string, StudentSiteItem>();
+    for (const site of adminSites) {
+      if (site.sourcePromptId && !map.has(site.sourcePromptId)) {
+        map.set(site.sourcePromptId, site);
+      }
+    }
+    return map;
+  }, [adminSites]);
+
+  const findLinkedSiteForPrompt = (
+    prompt: SavedGamePromptItem
+  ): StudentSiteItem | undefined => {
+    const byId = siteByPromptIdMap.get(prompt.id);
+    if (byId) return byId;
+    const norm = normalizeHttpUrl(prompt.createdSiteUrl || '').toLowerCase();
+    return norm ? siteByUrlMap.get(norm) : undefined;
+  };
+
+  const siteCounts = useMemo(
+    () => ({
+      all: adminSites.length,
+      pending: adminSites.filter((s) => s.status === 'ממתין').length,
+      approved: adminSites.filter((s) => s.status === 'מאושר').length,
+      rejected: adminSites.filter((s) => s.status === 'נדחה').length,
+      featured: adminSites.filter((s) => s.isFeatured).length,
+      missingImage: adminSites.filter((s) => !s.imageUrl.trim()).length,
+    }),
+    [adminSites]
+  );
+
+  const promptCounts = useMemo(() => {
+    const waiting = adminPrompts.filter((p) => p.productionStatus === 'ממתין').length;
+    const ready = adminPrompts.filter((p) => {
+      if (p.productionStatus !== 'הופק') return false;
+      return !findLinkedSiteForPrompt(p);
+    }).length;
+    return {
+      all: adminPrompts.length,
+      waiting,
+      ready,
+    };
+  }, [adminPrompts, siteByUrlMap, siteByPromptIdMap]);
+
+  const isStage1 = activeNode.startsWith('prompts:');
+  const isStage2 = activeNode.startsWith('sites:');
+
+  const filteredPrompts = useMemo(() => {
+    const q = promptSearch.trim().toLowerCase();
+    return adminPrompts.filter((p) => {
+      if (activeNode === 'prompts:waiting' && p.productionStatus !== 'ממתין') {
+        return false;
+      }
+      if (
+        activeNode === 'prompts:ready' &&
+        (p.productionStatus !== 'הופק' || Boolean(findLinkedSiteForPrompt(p)))
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.promptName.toLowerCase().includes(q) ||
+        p.gameName.toLowerCase().includes(q) ||
+        p.creatorFirstName.toLowerCase().includes(q) ||
+        p.className.toLowerCase().includes(q) ||
+        (p.createdSiteUrl || '').toLowerCase().includes(q)
+      );
+    });
+  }, [adminPrompts, activeNode, promptSearch, siteByUrlMap, siteByPromptIdMap]);
+
+  const filteredSites = useMemo(() => {
     const q = siteSearch.trim().toLowerCase();
     return adminSites.filter((s) => {
-      const matchesStatus = statusFilter === 'הכל' || s.status === statusFilter;
-      const matchesTag = tagFilter === 'הכל' || (s.tags || []).includes(tagFilter);
-      const matchesFeatured = !onlyFeatured || s.isFeatured;
-      if (!matchesStatus || !matchesTag || !matchesFeatured) return false;
+      if (activeNode === 'sites:pending' && s.status !== 'ממתין') return false;
+      if (activeNode === 'sites:approved' && s.status !== 'מאושר') return false;
+      if (activeNode === 'sites:rejected' && s.status !== 'נדחה') return false;
+      if (activeNode === 'sites:featured' && !s.isFeatured) return false;
+      if (activeNode === 'sites:missing-image' && s.imageUrl.trim()) return false;
+      if (tagFilter !== 'הכל' && !(s.tags || []).includes(tagFilter)) return false;
       if (!q) return true;
       return (
         s.title.toLowerCase().includes(q) ||
@@ -506,33 +573,42 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         s.siteUrl.toLowerCase().includes(q)
       );
     });
-  }, [adminSites, statusFilter, tagFilter, onlyFeatured, siteSearch]);
+  }, [adminSites, activeNode, tagFilter, siteSearch]);
 
-  const promptCounts = useMemo(() => {
-    return {
-      all: adminPrompts.length,
-      waiting: adminPrompts.filter((p) => p.productionStatus === 'ממתין').length,
-      produced: adminPrompts.filter((p) => p.productionStatus === 'הופק').length,
-    };
-  }, [adminPrompts]);
+  // בחירה אוטומטית של הפריט הראשון ברשימה כשמחליפים ענף
+  useEffect(() => {
+    if (!isStage1) return;
+    if (
+      filteredPrompts.length > 0 &&
+      !filteredPrompts.some((p) => p.id === selectedPromptId)
+    ) {
+      setSelectedPromptId(filteredPrompts[0].id);
+    } else if (filteredPrompts.length === 0) {
+      setSelectedPromptId(null);
+    }
+  }, [isStage1, filteredPrompts, selectedPromptId]);
 
-  const filteredAdminPrompts = useMemo(() => {
-    const q = promptSearch.trim().toLowerCase();
-    return adminPrompts.filter((p) => {
-      const matchesStatus =
-        promptStatusFilter === 'הכל' || p.productionStatus === promptStatusFilter;
-      if (!matchesStatus) return false;
-      if (!q) return true;
-      return (
-        p.promptName.toLowerCase().includes(q) ||
-        p.gameName.toLowerCase().includes(q) ||
-        p.creatorFirstName.toLowerCase().includes(q) ||
-        p.className.toLowerCase().includes(q) ||
-        (p.ownerEmail || '').toLowerCase().includes(q) ||
-        (p.createdSiteUrl || '').toLowerCase().includes(q)
-      );
-    });
-  }, [adminPrompts, promptSearch, promptStatusFilter]);
+  useEffect(() => {
+    if (!isStage2) return;
+    if (
+      filteredSites.length > 0 &&
+      !filteredSites.some((s) => s.id === selectedSiteId)
+    ) {
+      setSelectedSiteId(filteredSites[0].id);
+    } else if (filteredSites.length === 0) {
+      setSelectedSiteId(null);
+    }
+  }, [isStage2, filteredSites, selectedSiteId]);
+
+  const selectedPrompt = useMemo(
+    () => filteredPrompts.find((p) => p.id === selectedPromptId) || null,
+    [filteredPrompts, selectedPromptId]
+  );
+
+  const selectedSite = useMemo(
+    () => filteredSites.find((s) => s.id === selectedSiteId) || null,
+    [filteredSites, selectedSiteId]
+  );
 
   const selectedPromptIdSet = useMemo(
     () => new Set(selectedPromptIds),
@@ -541,9 +617,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   const allFilteredPromptsSelected = useMemo(
     () =>
-      filteredAdminPrompts.length > 0 &&
-      filteredAdminPrompts.every((p) => selectedPromptIdSet.has(p.id)),
-    [filteredAdminPrompts, selectedPromptIdSet]
+      filteredPrompts.length > 0 &&
+      filteredPrompts.every((p) => selectedPromptIdSet.has(p.id)),
+    [filteredPrompts, selectedPromptIdSet]
   );
 
   if (!isOpen) return null;
@@ -560,543 +636,26 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
   };
 
-  const handleCsvFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  const handleCopyFirebaseSecret = async () => {
+    if (!firebaseSecretJson) return;
     try {
-      const text = await file.text();
-      const parsed = parseCSV(text, { includeAllStatuses: true });
-      if (parsed.length === 0) {
-        setStatusMessage({
-          type: 'error',
-          text: 'לא נמצאו שורות תקינות בקובץ ה-CSV. ודאו שקיימות עמודות title ו-siteUrl (או url).',
-        });
-        return;
-      }
-
-      setPendingConfirm({
-        title: `ייבוא ${parsed.length} אתרים מהקובץ "${file.name}"?`,
-        description:
-          'האתרים מתוך קובץ ה-CSV יישמרו ב-Firestore (כולל תוויות וסטטוס) ויוצגו בהתאם לכלל המבקרים.',
-        confirmLabel: `אישור וייבוא (${parsed.length})`,
-        execute: async () => {
-          const stats = await upsertImportedSitesToFirestore(parsed);
-          await loadConsoleData();
-          setStatusMessage({
-            type: 'success',
-            text: `ייבוא קובץ ה-CSV הושלם! נוספו ${stats.added} אתרים, עודכנו ${stats.updated}.`,
-          });
-        },
-      });
-    } catch {
-      setStatusMessage({
-        type: 'error',
-        text: 'לא הצלחנו לקרוא את קובץ ה-CSV שנבחר.',
-      });
-    }
-  };
-
-  const handleExportCsvBackup = () => {
-    const csvContent = exportSitesToCSV(adminSites);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `hana-senesh-google-sites-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  const handleOpenAddSite = () => {
-    setEditingSite(null);
-    setSiteForm(EMPTY_SITE_FORM);
-    setShowSiteForm(true);
-  };
-
-  const handleOpenEditSite = (site: StudentSiteItem) => {
-    setEditingSite(site);
-    setSiteForm({
-      title: site.title,
-      creatorsText: site.creators.join(', '),
-      creatorNote: site.creatorNote,
-      grade: site.grade,
-      tags: normalizeTags(site.tags, site.category),
-      isFeatured: Boolean(site.isFeatured),
-      description: site.description,
-      siteUrl: site.siteUrl,
-      imageUrl: site.imageUrl.startsWith('http') ? site.imageUrl : '',
-      status: site.status || 'מאושר',
-    });
-    setShowSiteForm(true);
-  };
-
-  const toggleFormTag = (tag: SiteTag) => {
-    setSiteForm((prev) => ({
-      ...prev,
-      tags: prev.tags.includes(tag)
-        ? prev.tags.filter((t) => t !== tag)
-        : [...prev.tags, tag],
-    }));
-  };
-
-  const requestSaveSite = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isAuthorized) return;
-
-    const linkCheck = inspectGoogleSiteUrl(siteForm.siteUrl, false);
-    if (!siteForm.title.trim() || !linkCheck.isValid) {
-      setStatusMessage({
-        type: 'error',
-        text:
-          linkCheck.errorMessage ||
-          'יש למלא שם אתר וקישור תקין של Google Sites שפורסם.',
-      });
-      return;
-    }
-
-    if (siteForm.tags.length === 0) {
-      setStatusMessage({
-        type: 'error',
-        text: 'בחרו לפחות תווית אחת לאתר מתוך רשימת התוויות.',
-      });
-      return;
-    }
-
-    const payload: Omit<StudentSiteItem, 'id' | 'isDemo'> = {
-      title: siteForm.title.trim(),
-      creators: parseCreatorsList(siteForm.creatorsText),
-      creatorNote:
-        siteForm.creatorNote.trim() ||
-        `האתר "${siteForm.title.trim()}" נבנה ב-Google Sites במסגרת שיעורי המחשבים בבית הספר חנה סנש.`,
-      grade: siteForm.grade.trim() || "ג'-ד'",
-      category: siteForm.tags[0],
-      tags: siteForm.tags,
-      isFeatured: siteForm.isFeatured,
-      description:
-        siteForm.description.trim() ||
-        'אתר Google Sites שנוצר על ידי תלמידי בית הספר חנה סנש.',
-      siteUrl: linkCheck.normalizedUrl,
-      imageUrl: siteForm.imageUrl.trim() ? normalizeHttpUrl(siteForm.imageUrl) : '',
-      status: siteForm.status,
-    };
-
-    const isEditing = editingSite !== null;
-    setPendingConfirm({
-      title: isEditing ? `עדכון האתר "${payload.title}"?` : `הוספת האתר "${payload.title}" לפורטל?`,
-      description: 'הנתונים יישמרו ישירות ב-Firestore ויתעדכנו מיד בדף הראשי ובדף האתרים.',
-      confirmLabel: isEditing ? 'אישור ועדכון' : 'אישור והוספה',
-      execute: async () => {
-        if (isEditing && editingSite) {
-          await updateSiteInFirestore(editingSite.id, payload);
-        } else {
-          await createSiteInFirestore(payload);
-        }
-
-        setShowSiteForm(false);
-        setEditingSite(null);
-        setSiteForm(EMPTY_SITE_FORM);
-        await loadConsoleData();
-        setStatusMessage({
-          type: 'success',
-          text: isEditing ? 'פרטי האתר עודכנו בהצלחה!' : 'האתר נוסף בהצלחה לפורטל!',
-        });
-      },
-    });
-  };
-
-  const requestChangeSiteStatus = (site: StudentSiteItem, nextStatus: string) => {
-    if (!isAuthorized) return;
-
-    setPendingConfirm({
-      title: `שינוי סטטוס האתר "${site.title}" ל-"${nextStatus}"?`,
-      description:
-        nextStatus === 'מאושר'
-          ? 'לאחר האישור, האתר יופיע בדף האתרים הציבורי לכל אורח גם מחוץ לחשבון הארגוני. ודאו שלחצתם על "בדיקת האתר" והוא פתוח לצפייה ציבורית.'
-          : `האתר יעודכן לסטטוס "${nextStatus}" ולא יוצג בדף האתרים הציבורי.`,
-      confirmLabel: `עדכון ל-${nextStatus}`,
-      execute: async () => {
-        await updateSiteInFirestore(site.id, {
-          title: site.title,
-          creators: site.creators,
-          creatorNote: site.creatorNote,
-          grade: site.grade,
-          category: site.category,
-          tags: site.tags,
-          isFeatured: site.isFeatured,
-          description: site.description,
-          siteUrl: site.siteUrl,
-          imageUrl: site.imageUrl.startsWith('http') ? site.imageUrl : '',
-          status: nextStatus,
-        });
-
-        await loadConsoleData();
-        setStatusMessage({
-          type: 'success',
-          text: `האתר "${site.title}" עודכן לסטטוס "${nextStatus}".`,
-        });
-      },
-    });
-  };
-
-  const requestToggleFeatured = (site: StudentSiteItem) => {
-    if (!isAuthorized) return;
-    const nextFeatured = !site.isFeatured;
-
-    setPendingConfirm({
-      title: nextFeatured
-        ? `סימון "${site.title}" כאתר נבחר?`
-        : `הסרת "${site.title}" מרשימת האתרים הנבחרים?`,
-      description: nextFeatured
-        ? 'אתר נבחר מופיע במדור "אתרים נבחרים" בדף הראשי ובאזור הנבחרים בדף האתרים.'
-        : 'האתר ימשיך להופיע בדף האתרים הרגיל, אך יוסר ממדור הנבחרים.',
-      confirmLabel: nextFeatured ? 'סמן כנבחר' : 'הסר מנבחרים',
-      execute: async () => {
-        await updateSiteInFirestore(site.id, {
-          title: site.title,
-          creators: site.creators,
-          creatorNote: site.creatorNote,
-          grade: site.grade,
-          category: site.category,
-          tags: site.tags,
-          isFeatured: nextFeatured,
-          description: site.description,
-          siteUrl: site.siteUrl,
-          imageUrl: site.imageUrl.startsWith('http') ? site.imageUrl : '',
-          status: site.status,
-        });
-
-        await loadConsoleData();
-        setStatusMessage({
-          type: 'success',
-          text: nextFeatured
-            ? `"${site.title}" סומן כאתר נבחר ויוצג בדף הראשי!`
-            : `"${site.title}" הוסר מרשימת הנבחרים.`,
-        });
-      },
-    });
-  };
-
-  const requestDeleteSite = (site: StudentSiteItem) => {
-    if (!isAuthorized) return;
-
-    setPendingConfirm({
-      title: `מחיקת האתר "${site.title}" מהפורטל?`,
-      description: 'האתר יימחק לצמיתות ממסד הנתונים Firestore. פעולה זו אינה ניתנת לביטול.',
-      confirmLabel: 'מחיקה לצמיתות',
-      isDestructive: true,
-      execute: async () => {
-        await deleteSiteInFirestore(site.id);
-        await loadConsoleData();
-        setStatusMessage({
-          type: 'success',
-          text: `האתר "${site.title}" נמחק מהפורטל.`,
-        });
-      },
-    });
-  };
-
-  const handleApplyScreenshotToForm = (target: 'siteForm' | 'canvasForm') => {
-    const rawUrl =
-      target === 'siteForm' ? siteForm.siteUrl : pendingCanvasSite?.siteUrl || '';
-    const linkCheck = inspectGoogleSiteUrl(rawUrl, false);
-    if (!linkCheck.isValid) {
-      const msg =
-        linkCheck.errorMessage ||
-        'הזינו תחילה קישור אתר תקין כדי להפיק ממנו צילום מסך.';
-      if (target === 'canvasForm') {
-        setCanvasSiteModalError(msg);
-      } else {
-        setStatusMessage({ type: 'error', text: msg });
-      }
-      return;
-    }
-
-    const screenshotUrl = buildAutoScreenshotUrl(linkCheck.normalizedUrl, 1200, 675);
-    if (!screenshotUrl) {
-      const msg = 'הכתובת ארוכה מדי עבור קישור צילום מסך ישיר. מומלץ ליצור עטיפת נושא לענן.';
-      if (target === 'canvasForm') {
-        setCanvasSiteModalError(msg);
-      } else {
-        setStatusMessage({ type: 'error', text: msg });
-      }
-      return;
-    }
-
-    if (target === 'siteForm') {
-      setSiteForm((prev) => ({ ...prev, imageUrl: screenshotUrl }));
-      setStatusMessage({
-        type: linkCheck.isOrgScopedUrl ? 'error' : 'success',
-        text: linkCheck.isOrgScopedUrl
-          ? 'קישור צילום המסך הוזן לבדיקה. מאחר שמדובר בכתובת ארגונית, ודאו בחלון התצוגה המקדימה שלא מופיע מסך כניסה של Google — או בחרו ב"עטיפת נושא לענן".'
-          : 'קישור צילום המסך הוזן! בדקו את התצוגה המקדימה ולחצו על שמירה כדי לקבע אותו בענן.',
-      });
-    } else {
-      setCanvasSiteModalError(null);
-      setPendingCanvasSite((prev) =>
-        prev ? { ...prev, imageUrl: screenshotUrl } : prev
-      );
-    }
-  };
-
-  const handleDownloadCoverForForm = async (target: 'siteForm' | 'canvasForm') => {
-    const title =
-      target === 'siteForm'
-        ? siteForm.title.trim() || 'אתר תלמידים'
-        : pendingCanvasSite?.title.trim() || 'משחק חדש';
-    const creatorsText =
-      target === 'siteForm'
-        ? parseCreatorsList(siteForm.creatorsText).join(', ')
-        : pendingCanvasSite?.creatorFirstName.trim() || 'תלמיד';
-    const grade =
-      target === 'siteForm'
-        ? siteForm.grade
-        : pendingCanvasSite?.className.trim() || "ג'-ד'";
-    const primaryTag =
-      target === 'siteForm'
-        ? siteForm.tags[0] || 'כרזה ומידע'
-        : pendingCanvasSite?.tags[0] || 'משחקים';
-
-    setIsGeneratingFormPreview(true);
-    try {
-      const blob = await renderSmartCoverPngBlob({
-        title,
-        creatorsText,
-        grade,
-        primaryTag,
-      });
-      triggerCoverPngDownload(blob, title);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'לא הצלחנו לייצר את קובץ התמונה.';
-      if (target === 'canvasForm') {
-        setCanvasSiteModalError(msg);
-      } else {
-        setStatusMessage({ type: 'error', text: msg });
-      }
-    } finally {
-      setIsGeneratingFormPreview(false);
-    }
-  };
-
-  const handleGenerateAndUploadForForm = async (
-    target: 'siteForm' | 'canvasForm'
-  ) => {
-    const title =
-      target === 'siteForm'
-        ? siteForm.title.trim() || 'אתר תלמידים'
-        : pendingCanvasSite?.title.trim() || 'משחק חדש';
-    const creatorsText =
-      target === 'siteForm'
-        ? parseCreatorsList(siteForm.creatorsText).join(', ')
-        : pendingCanvasSite?.creatorFirstName.trim() || 'תלמיד';
-    const grade =
-      target === 'siteForm'
-        ? siteForm.grade
-        : pendingCanvasSite?.className.trim() || "ג'-ד'";
-    const primaryTag =
-      target === 'siteForm'
-        ? siteForm.tags[0] || 'כרזה ומידע'
-        : pendingCanvasSite?.tags[0] || 'משחקים';
-
-    setIsGeneratingFormPreview(true);
-    if (target === 'canvasForm') {
-      setCanvasSiteModalError(null);
-    } else {
-      setStatusMessage(null);
-    }
-
-    let generatedBlob: Blob | null = null;
-    try {
-      generatedBlob = await renderSmartCoverPngBlob({
-        title,
-        creatorsText,
-        grade,
-        primaryTag,
-      });
-      const slug =
-        target === 'siteForm' && editingSite
-          ? editingSite.id
-          : title;
-      const downloadUrl = await uploadSiteCoverToStorage(slug, generatedBlob);
-
-      if (target === 'siteForm') {
-        setSiteForm((prev) => ({ ...prev, imageUrl: downloadUrl }));
-        setStatusMessage({
-          type: 'success',
-          text: 'תמונת התצוגה המקדימה נוצרה והועלתה ל-Firebase Storage! לחצו על "שמירת עדכון" כדי לקבע אותה בכרטיסיית האתר.',
-        });
-      } else {
-        setPendingCanvasSite((prev) =>
-          prev ? { ...prev, imageUrl: downloadUrl } : prev
-        );
-      }
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'לא הצלחנו להעלות את התמונה לענן כרגע.';
-      if (target === 'canvasForm') {
-        setCanvasSiteModalError(msg);
-      } else {
-        setStatusMessage({
-          type: 'error',
-          text: msg,
-          actionLabel: generatedBlob ? 'הורד PNG למחשב' : undefined,
-          onAction: generatedBlob
-            ? () => triggerCoverPngDownload(generatedBlob!, title)
-            : undefined,
-        });
-      }
-    } finally {
-      setIsGeneratingFormPreview(false);
-    }
-  };
-
-  const handleQuickGenerateAndSaveSitePreview = async (site: StudentSiteItem) => {
-    if (!isAuthorized) return;
-    setPreviewActionSiteId(site.id);
-    setStatusMessage(null);
-
-    let generatedBlob: Blob | null = null;
-    let nextImageUrl = '';
-    let savedModeLabel = '';
-
-    try {
-      generatedBlob = await renderSmartCoverPngBlob({
-        title: site.title,
-        creatorsText: site.creators.join(', '),
-        grade: site.grade,
-        primaryTag: site.tags[0] || site.category,
-      });
-
-      if (isFirebaseStorageConfigured) {
-        try {
-          nextImageUrl = await uploadSiteCoverToStorage(site.id, generatedBlob);
-          savedModeLabel = 'עטיפת נושא בענן (Firebase Storage)';
-        } catch (storageErr) {
-          if (isPubliclyCapturableUrl(site.siteUrl)) {
-            nextImageUrl = buildAutoScreenshotUrl(site.siteUrl, 1200, 675);
-            savedModeLabel = 'צילום מסך אוטומטי מהאתר';
-          } else {
-            throw storageErr;
-          }
-        }
-      } else if (isPubliclyCapturableUrl(site.siteUrl)) {
-        nextImageUrl = buildAutoScreenshotUrl(site.siteUrl, 1200, 675);
-        savedModeLabel = 'צילום מסך אוטומטי מהאתר';
-      } else {
-        throw new Error(
-          'Firebase Storage טרם הופעל בפרויקט והאתר ארגוני. הורידו את תמונת ה-PNG והעלו ל-Google Drive, או הפעילו Storage במסוף Firebase.'
-        );
-      }
-
-      if (!nextImageUrl) {
-        throw new Error('לא נוצר קישור תקין לשמירה.');
-      }
-
-      await updateSiteInFirestore(site.id, {
-        title: site.title,
-        creators: site.creators,
-        creatorNote: site.creatorNote,
-        grade: site.grade,
-        category: site.category,
-        tags: site.tags,
-        isFeatured: site.isFeatured,
-        description: site.description,
-        siteUrl: site.siteUrl,
-        imageUrl: nextImageUrl,
-        status: site.status,
-      });
-
-      await loadConsoleData();
+      await navigator.clipboard.writeText(firebaseSecretJson);
+      setCopiedSecret(true);
       setStatusMessage({
         type: 'success',
-        text: `נשמרה תמונת תצוגה מקדימה עבור "${site.title}" (${savedModeLabel}).`,
+        text: 'הגדרות FIREBASE_APPLET_CONFIG הועתקו ללוח. הדביקו אותן ב-GitHub Secrets.',
       });
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'שמירת התמונה נכשלה.';
+      window.setTimeout(() => setCopiedSecret(false), 2500);
+    } catch {
+      setShowSecretJson(true);
       setStatusMessage({
         type: 'error',
-        text: msg,
-        actionLabel: generatedBlob ? 'הורד PNG' : undefined,
-        onAction: generatedBlob
-          ? () => triggerCoverPngDownload(generatedBlob!, site.title)
-          : undefined,
+        text: 'לא ניתן להעתיק אוטומטית. הציגו את ההגדרה והעתיקו ידנית.',
       });
-    } finally {
-      setPreviewActionSiteId(null);
     }
   };
 
-  const requestBatchGenerateMissingPreviews = () => {
-    if (!isAuthorized) return;
-    const targets = adminSites.filter((s) => !s.imageUrl.trim());
-    if (targets.length === 0) return;
-
-    setPendingConfirm({
-      title: `יצירה ושמירה של תמונות תצוגה ל-${targets.length} אתרים?`,
-      description:
-        'לכל אתר שחסרה בו תמונה תיווצר עטיפת נושא מעוצבת שתועלה לענן Firebase Storage (או קישור צילום מסך אוטומטי לאתרים ציבוריים). אתרים ארגוניים ללא Storage מופעל ימשיכו להציג אוטומטית את עטיפת הנושא החכמה.',
-      confirmLabel: `צור ושמור (${targets.length})`,
-      execute: async () => {
-        let updatedCount = 0;
-        let storageAvailable = isFirebaseStorageConfigured;
-
-        for (const site of targets) {
-          let nextUrl = '';
-          if (storageAvailable) {
-            try {
-              const blob = await renderSmartCoverPngBlob({
-                title: site.title,
-                creatorsText: site.creators.join(', '),
-                grade: site.grade,
-                primaryTag: site.tags[0] || site.category,
-              });
-              nextUrl = await uploadSiteCoverToStorage(site.id, blob);
-            } catch {
-              storageAvailable = false;
-            }
-          }
-
-          if (!nextUrl && isPubliclyCapturableUrl(site.siteUrl)) {
-            nextUrl = buildAutoScreenshotUrl(site.siteUrl, 1200, 675);
-          }
-
-          if (!nextUrl) continue;
-
-          await updateSiteInFirestore(site.id, {
-            title: site.title,
-            creators: site.creators,
-            creatorNote: site.creatorNote,
-            grade: site.grade,
-            category: site.category,
-            tags: site.tags,
-            isFeatured: site.isFeatured,
-            description: site.description,
-            siteUrl: site.siteUrl,
-            imageUrl: nextUrl,
-            status: site.status,
-          });
-          updatedCount += 1;
-        }
-
-        await loadConsoleData();
-        setStatusMessage({
-          type: updatedCount > 0 ? 'success' : 'error',
-          text:
-            updatedCount > 0
-              ? `הושלמו ונשמרו תמונות תצוגה מקדימה עבור ${updatedCount} מתוך ${targets.length} אתרים.`
-              : 'לא ניתן היה להעלות ל-Firebase Storage (ודאו שהשירות וכללי Storage מופעלים במסוף Firebase). בינתיים הפורטל מציג אוטומטית עטיפות נושא חכמות לכל האתרים.',
-        });
-      },
-    });
-  };
-
+  // --- פעולות שלב 1 (פרומפטים) ---
   const handleToggleAdminPromptStatus = async (prompt: SavedGamePromptItem) => {
     if (!isAuthorized) return;
     const nextStatus: PromptProductionStatus =
@@ -1164,15 +723,12 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         isManualEdited: prompt.isManualEdited,
         wizardState: prompt.wizardState,
       });
-      setPromptUrlDrafts((prev) => ({
-        ...prev,
-        [prompt.id]: nextUrl,
-      }));
+      setPromptUrlDrafts((prev) => ({ ...prev, [prompt.id]: nextUrl }));
       await loadConsoleData();
       setStatusMessage({
         type: 'success',
         text: nextUrl
-          ? `הקישור לתוצר נשמר ב-"${prompt.promptName}" (${nextStatus}). כעת תוכלו להעבירו לשלב 2 לאישור.`
+          ? `הקישור נשמר ב-"${prompt.promptName}" (${nextStatus}). כעת תוכלו להעבירו לשלב 2.`
           : `הקישור הוסר מהפרומפט "${prompt.promptName}".`,
       });
     } catch (err) {
@@ -1218,7 +774,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (promptModalMode === 'edit' && !editingAdminPrompt) return;
 
     const cleanPromptName = adminPromptForm.promptName.trim().slice(0, 140);
-    const cleanGameName = (adminPromptForm.gameName.trim() || cleanPromptName).slice(0, 120);
+    const cleanGameName = (adminPromptForm.gameName.trim() || cleanPromptName).slice(
+      0,
+      120
+    );
     const cleanCreatorFirstName = sanitizeStudentDisplayName(
       adminPromptForm.creatorFirstName
     ).slice(0, 35);
@@ -1235,9 +794,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       return;
     }
     if (!cleanCreatorFirstName) {
-      setAdminPromptModalError(
-        'אנא הזינו שם פרטי תקין ליוצר/ת (ללא שם משפחה וללא @).'
-      );
+      setAdminPromptModalError('אנא הזינו שם פרטי תקין ליוצר/ת (ללא שם משפחה וללא @).');
       return;
     }
     if (!cleanClassName) {
@@ -1274,7 +831,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         if (!user?.uid || !userEmail) {
           throw new Error('נדרשת התחברות עם חשבון Google מאומת כדי ליצור פרומפט.');
         }
-        await createGamePromptInFirestore(user.uid, userEmail, {
+        const createdId = await createGamePromptInFirestore(user.uid, userEmail, {
           creationType: adminPromptForm.creationType,
           promptName: cleanPromptName,
           gameName: cleanGameName,
@@ -1286,11 +843,12 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           isManualEdited: true,
         });
         await loadConsoleData();
+        setSelectedPromptId(createdId);
         setPromptModalMode(null);
         setEditingAdminPrompt(null);
         setStatusMessage({
           type: 'success',
-          text: `הפרומפט החדש "${cleanPromptName}" נוסף למאגר (שלב 1)! כעת ניתן להפיק ממנו אתר ולהעבירו לאישור.`,
+          text: `הפרומפט "${cleanPromptName}" נוסף לשלב 1.`,
         });
       } else if (editingAdminPrompt) {
         const textChanged = cleanPromptText !== editingAdminPrompt.promptText.trim();
@@ -1322,14 +880,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         setEditingAdminPrompt(null);
         setStatusMessage({
           type: 'success',
-          text: `הפרומפט "${cleanPromptName}" ופרטיו המזהים נשמרו בהצלחה.`,
+          text: `הפרומפט "${cleanPromptName}" נשמר בהצלחה.`,
         });
       }
     } catch (err) {
       setAdminPromptModalError(
         err instanceof Error && !err.message.startsWith('{')
           ? err.message
-          : 'שמירת הפרומפט נכשלה. בדקו את השדות ונסו שוב.'
+          : 'שמירת הפרומפט נכשלה.'
       );
     } finally {
       setIsWorking(false);
@@ -1362,18 +920,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   };
 
   const toggleSelectAllFilteredPrompts = () => {
-    const filteredIds = filteredAdminPrompts.map((p) => p.id);
+    const filteredIds = filteredPrompts.map((p) => p.id);
     if (filteredIds.length === 0) return;
     setSelectedPromptIds((prev) => {
       const prevSet = new Set(prev);
-      const everyFilteredSelected = filteredIds.every((id) => prevSet.has(id));
-      if (everyFilteredSelected) {
+      const everySelected = filteredIds.every((id) => prevSet.has(id));
+      if (everySelected) {
         return prev.filter((id) => !filteredIds.includes(id));
       }
       const next = new Set(prev);
-      for (const id of filteredIds) {
-        next.add(id);
-      }
+      for (const id of filteredIds) next.add(id);
       return Array.from(next);
     });
   };
@@ -1381,21 +937,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const requestDeleteSelectedPrompts = () => {
     if (!isAuthorized || selectedPromptIds.length === 0) return;
     const idsToDelete = [...selectedPromptIds];
-    const selectedItems = adminPrompts.filter((p) => idsToDelete.includes(p.id));
-    const sampleNames = selectedItems
-      .slice(0, 3)
-      .map((p) => `"${p.promptName}"`)
-      .join(', ');
-    const extraCount = Math.max(0, selectedItems.length - 3);
-    const summaryText = sampleNames
-      ? extraCount > 0
-        ? `${sampleNames} ועוד ${extraCount}`
-        : sampleNames
-      : `${idsToDelete.length} פריטים`;
-
     setPendingConfirm({
       title: `מחיקת ${idsToDelete.length} פרומטים מסומנים?`,
-      description: `הפריטים הבאים יימחקו לצמיתות ממסד הנתונים: ${summaryText}. פעולה זו אינה ניתנת לביטול.`,
+      description: 'הפריטים המסומנים יימחקו לצמיתות ממסד הנתונים.',
       confirmLabel: `מחיקת ${idsToDelete.length} פרומטים`,
       isDestructive: true,
       execute: async () => {
@@ -1404,39 +948,18 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         );
         const failedIds: string[] = [];
         let deletedCount = 0;
-        let firstErrorMsg = '';
         results.forEach((res, idx) => {
-          if (res.status === 'fulfilled') {
-            deletedCount++;
-          } else {
-            failedIds.push(idsToDelete[idx]);
-            if (!firstErrorMsg) {
-              const reason = res.reason;
-              firstErrorMsg =
-                reason instanceof Error && !reason.message.startsWith('{')
-                  ? reason.message
-                  : 'אין הרשאה או שהמחיקה נכשלה בחלק מהפריטים.';
-            }
-          }
+          if (res.status === 'fulfilled') deletedCount++;
+          else failedIds.push(idsToDelete[idx]);
         });
-
         setSelectedPromptIds(failedIds);
         await loadConsoleData();
-
-        if (failedIds.length > 0) {
-          setStatusMessage({
-            type: 'error',
-            text:
-              deletedCount > 0
-                ? `נמחקו ${deletedCount} פרומטים, אך מחיקת ${failedIds.length} פריטים נכשלה: ${firstErrorMsg}`
-                : `מחיקת הפרומטים נכשלה: ${firstErrorMsg}`,
-          });
-          return;
-        }
-
         setStatusMessage({
-          type: 'success',
-          text: `${deletedCount} פרומטים מסומנים נמחקו בהצלחה.`,
+          type: failedIds.length > 0 ? 'error' : 'success',
+          text:
+            failedIds.length > 0
+              ? `נמחקו ${deletedCount}, ו-${failedIds.length} נכשלו.`
+              : `${deletedCount} פרומטים נמחקו בהצלחה.`,
         });
       },
     });
@@ -1448,16 +971,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setCopiedPromptId(prompt.id);
       window.setTimeout(() => setCopiedPromptId(null), 2000);
     } catch {
-      setExpandedPromptId(prompt.id);
       setStatusMessage({
         type: 'error',
-        text: 'הדפדפן חסם העתקה אוטומטית. פתחו את תצוגת הפרומפט והעתיקו ידנית.',
+        text: 'הדפדפן חסם העתקה אוטומטית. סמנו והעתיקו מתוך תיבת הטקסט.',
       });
     }
   };
 
   const handleDownloadAdminPrompt = (prompt: SavedGamePromptItem) => {
-    const safeName = prompt.promptName.replace(/[^\u0590-\u05FFa-zA-Z0-9_-]+/g, '_') || 'prompt';
+    const safeName =
+      prompt.promptName.replace(/[^\u0590-\u05FFa-zA-Z0-9_-]+/g, '_') || 'prompt';
     const blob = new Blob([prompt.promptText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1493,8 +1016,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       ''
     ).trim();
     const resolvedPromptText = overrides?.promptText ?? prompt.promptText;
-
     const resolvedType = prompt.creationType ?? prompt.wizardState?.creationType;
+
     setCanvasSiteModalError(null);
     setPendingCanvasSite({
       sourcePrompt: prompt,
@@ -1520,13 +1043,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   ) => {
     if (!isSuperAdmin) return;
     const textToCopy = (overrides?.promptText ?? prompt.promptText ?? '').trim();
-
     openPendingCanvasSiteModal(prompt, overrides);
 
     try {
-      if (!textToCopy) {
-        throw new Error('empty-prompt');
-      }
+      if (!textToCopy) throw new Error('empty-prompt');
       await navigator.clipboard.writeText(textToCopy);
       setCanvasLaunchedPromptId(prompt.id);
       window.setTimeout(() => {
@@ -1534,11 +1054,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       }, 3000);
       setStatusMessage({
         type: 'success',
-        text: `הפרומפט "${prompt.promptName}" הועתק ללוח ונפתח ב-Gemini Canvas בחשבון ${SUPER_ADMIN_EMAIL}. בסיום יצירת הקוד הדביקו את הקישור בחלון האישור כדי להוסיפו לממתינים.`,
+        text: `הפרומפט "${prompt.promptName}" הועתק ונפתח ב-Gemini Canvas. בסיום הדביקו את הקישור כדי להעבירו לשלב 2.`,
       });
     } catch {
       setCanvasSiteModalError(
-        'Gemini Canvas נפתח בחשבונך, אך הדפדפן חסם העתקה אוטומטית ללוח. העתיקו את טקסט הפרומפט ידנית.'
+        'Gemini Canvas נפתח בחשבונך, אך הדפדפן חסם העתקה אוטומטית. העתיקו את טקסט הפרומפט ידנית.'
       );
     }
   };
@@ -1551,6 +1071,82 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         : [...prev.tags, tag];
       return { ...prev, tags: nextTags };
     });
+  };
+
+  const handleCanvasImageSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !pendingCanvasSite) return;
+
+    setIsGeneratingFormPreview(true);
+    setCanvasSiteModalError(null);
+    try {
+      const processed = await processComputerImageForUpload(file);
+      const uploadedUrl = await uploadSiteCoverToStorage(
+        pendingCanvasSite.title || 'canvas-site',
+        processed.blob,
+        processed.extension,
+        processed.contentType
+      );
+      setPendingCanvasSite((prev) =>
+        prev ? { ...prev, imageUrl: uploadedUrl } : prev
+      );
+    } catch (err) {
+      setCanvasSiteModalError(
+        err instanceof Error ? err.message : 'העלאת התמונה מהמחשב נכשלה.'
+      );
+    } finally {
+      setIsGeneratingFormPreview(false);
+    }
+  };
+
+  const handleApplyScreenshotToCanvasForm = () => {
+    if (!pendingCanvasSite) return;
+    const linkCheck = inspectGoogleSiteUrl(pendingCanvasSite.siteUrl, false);
+    if (!linkCheck.isValid) {
+      setCanvasSiteModalError(
+        linkCheck.errorMessage || 'הזינו תחילה קישור אתר תקין כדי להפיק צילום מסך.'
+      );
+      return;
+    }
+    const screenshotUrl = buildAutoScreenshotUrl(linkCheck.normalizedUrl, 1200, 675);
+    if (!screenshotUrl) {
+      setCanvasSiteModalError('הכתובת ארוכה מדי לצילום מסך. העלו תמונה או הפיקו עטיפת נושא.');
+      return;
+    }
+    setCanvasSiteModalError(null);
+    setPendingCanvasSite((prev) =>
+      prev ? { ...prev, imageUrl: screenshotUrl } : prev
+    );
+  };
+
+  const handleGenerateAndUploadForCanvasForm = async () => {
+    if (!pendingCanvasSite) return;
+    setIsGeneratingFormPreview(true);
+    setCanvasSiteModalError(null);
+    try {
+      const blob = await renderSmartCoverPngBlob({
+        title: pendingCanvasSite.title.trim() || 'משחק חדש',
+        creatorsText: pendingCanvasSite.creatorFirstName.trim() || 'תלמיד',
+        grade: pendingCanvasSite.className.trim() || "ג'-ד'",
+        primaryTag: pendingCanvasSite.tags[0] || 'משחקים',
+      });
+      const downloadUrl = await uploadSiteCoverToStorage(
+        pendingCanvasSite.title.trim() || 'canvas',
+        blob
+      );
+      setPendingCanvasSite((prev) =>
+        prev ? { ...prev, imageUrl: downloadUrl } : prev
+      );
+    } catch (err) {
+      setCanvasSiteModalError(
+        err instanceof Error ? err.message : 'שמירת עטיפת הנושא בענן נכשלה.'
+      );
+    } finally {
+      setIsGeneratingFormPreview(false);
+    }
   };
 
   const handleApproveAddCanvasSite = async (e: React.FormEvent) => {
@@ -1570,9 +1166,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       return;
     }
     if (!cleanCreator) {
-      setCanvasSiteModalError(
-        'אנא הזינו שם פרטי תקין ליוצר/ת (שם פרטי או כינוי בלבד, ללא @ וללא שם משפחה).'
-      );
+      setCanvasSiteModalError('אנא הזינו שם פרטי תקין ליוצר/ת (ללא @ וללא שם משפחה).');
       return;
     }
     if (!cleanClass) {
@@ -1585,8 +1179,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
     if (!linkCheck.isValid) {
       setCanvasSiteModalError(
-        linkCheck.errorMessage ||
-          'יש להזין קישור תקין של האתר שנוצר (לדוגמה https://gemini.google.com/share/... או https://sites.google.com/...).'
+        linkCheck.errorMessage || 'יש להזין קישור תקין של האתר שנוצר.'
       );
       return;
     }
@@ -1596,7 +1189,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     );
     if (duplicateSite) {
       setCanvasSiteModalError(
-        `קישור זה כבר קיים ברשימת האתרים תחת "${duplicateSite.title}" (${duplicateSite.status}).`
+        `קישור זה כבר קיים בשלב 2 תחת "${duplicateSite.title}" (${duplicateSite.status}).`
       );
       return;
     }
@@ -1610,10 +1203,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setStatusMessage(null);
 
     try {
-      await createSiteInFirestore({
+      const createdSiteId = await createSiteInFirestore({
         title: cleanTitle,
         creators: [cleanCreator],
-        creatorNote: `נוצר מתוך הפרומפט "${source.promptName}" של ${cleanCreator} (כיתה ${cleanClass}) דרך מחולל קסם (${sourceTrack.shortLabel}) ו-Gemini Canvas.`,
+        creatorNote: `נוצר מתוך הפרומפט "${source.promptName}" של ${cleanCreator} (כיתה ${cleanClass}) דרך מחולל קסם (${sourceTrack.shortLabel}).`,
         grade: cleanClass,
         category: pendingCanvasSite.tags[0],
         tags: pendingCanvasSite.tags,
@@ -1630,29 +1223,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         sourcePromptId: source.id,
       });
 
-      const updatedPromptText =
-        editingAdminPrompt?.id === source.id
-          ? adminPromptForm.promptText.trim() || source.promptText
-          : source.promptText;
-      const updatedPromptName =
-        editingAdminPrompt?.id === source.id
-          ? adminPromptForm.promptName.trim() || source.promptName
-          : source.promptName;
-
       await updateGamePromptInFirestore(source.id, {
         creationType: source.creationType ?? source.wizardState?.creationType,
-        promptName: updatedPromptName,
+        promptName: source.promptName,
         gameName: cleanTitle,
         creatorFirstName: cleanCreator,
         className: cleanClass,
-        promptText: updatedPromptText,
+        promptText: source.promptText,
         productionStatus: 'הופק',
         createdSiteUrl: linkCheck.normalizedUrl,
-        isManualEdited:
-          editingAdminPrompt?.id === source.id
-            ? adminPromptForm.isManualEdited ||
-              updatedPromptText !== source.promptText.trim()
-            : source.isManualEdited,
+        isManualEdited: source.isManualEdited,
         wizardState: source.wizardState,
       });
 
@@ -1660,72 +1240,377 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         ...prev,
         [source.id]: linkCheck.normalizedUrl,
       }));
-      if (editingAdminPrompt?.id === source.id) {
-        setAdminPromptForm((prev) => ({
-          ...prev,
-          gameName: cleanTitle,
-          creatorFirstName: cleanCreator,
-          className: cleanClass,
-          productionStatus: 'הופק',
-          createdSiteUrl: linkCheck.normalizedUrl,
-        }));
-      }
-
       await loadConsoleData();
       setPendingCanvasSite(null);
       setStatusMessage({
         type: 'success',
-        text: `האתר "${cleanTitle}" עם פרטי היוצר ${cleanCreator} (${cleanClass}) עבר לשלב 2 (ממתינים לאישור)!`,
-        actionLabel: 'עבור לשלב 2: אישור האתר',
+        text: `האתר "${cleanTitle}" הועבר לשלב 2 ("ממתינים לאישור")!`,
+        actionLabel: 'עבור לאישור בשלב 2',
         onAction: () => {
-          setActiveTab('sites');
-          setStatusFilter('ממתין');
+          setActiveNode('sites:pending');
+          setSelectedSiteId(createdSiteId);
         },
       });
     } catch (err) {
       setCanvasSiteModalError(
         err instanceof Error && !err.message.startsWith('{')
           ? err.message
-          : 'הוספת האתר לרשימת הממתינים נכשלה. בדקו את הקישור והפרטים ונסו שוב.'
+          : 'העברת האתר לשלב 2 נכשלה.'
       );
     } finally {
       setIsWorking(false);
     }
   };
 
+  // --- פעולות שלב 2 (אתרים) ---
+  const requestChangeSiteStatus = (site: StudentSiteItem, nextStatus: string) => {
+    if (!isAuthorized) return;
+    setPendingConfirm({
+      title: `שינוי סטטוס האתר "${site.title}" ל-"${nextStatus}"?`,
+      description:
+        nextStatus === 'מאושר'
+          ? 'לאחר האישור האתר יוצג בדף האתרים הציבורי לכל המבקרים.'
+          : `האתר יעודכן לסטטוס "${nextStatus}" ולא יוצג בדף האתרים הציבורי.`,
+      confirmLabel: `עדכון ל-${nextStatus}`,
+      execute: async () => {
+        await updateSiteInFirestore(site.id, {
+          title: site.title,
+          creators: site.creators,
+          creatorNote: site.creatorNote,
+          grade: site.grade,
+          category: site.category,
+          tags: site.tags,
+          isFeatured: site.isFeatured,
+          description: site.description,
+          siteUrl: site.siteUrl,
+          imageUrl: site.imageUrl.startsWith('http') ? site.imageUrl : '',
+          status: nextStatus,
+        });
+        await loadConsoleData();
+        setStatusMessage({
+          type: 'success',
+          text: `האתר "${site.title}" עודכן לסטטוס "${nextStatus}".`,
+        });
+      },
+    });
+  };
+
+  const requestToggleFeatured = (site: StudentSiteItem) => {
+    if (!isAuthorized) return;
+    const nextFeatured = !site.isFeatured;
+    setPendingConfirm({
+      title: nextFeatured
+        ? `סימון "${site.title}" כאתר נבחר?`
+        : `הסרת "${site.title}" מרשימת הנבחרים?`,
+      description: nextFeatured
+        ? 'האתר יופיע במדור "אתרים נבחרים" בדף הראשי ובמדור הנבחרים.'
+        : 'האתר יוסר מהדף הראשי אך יישאר בדף האתרים.',
+      confirmLabel: nextFeatured ? 'סמן כנבחר' : 'הסר מנבחרים',
+      execute: async () => {
+        await updateSiteInFirestore(site.id, {
+          title: site.title,
+          creators: site.creators,
+          creatorNote: site.creatorNote,
+          grade: site.grade,
+          category: site.category,
+          tags: site.tags,
+          isFeatured: nextFeatured,
+          description: site.description,
+          siteUrl: site.siteUrl,
+          imageUrl: site.imageUrl.startsWith('http') ? site.imageUrl : '',
+          status: site.status,
+        });
+        await loadConsoleData();
+        setStatusMessage({
+          type: 'success',
+          text: nextFeatured
+            ? `"${site.title}" סומן כאתר נבחר.`
+            : `"${site.title}" הוסר מרשימת הנבחרים.`,
+        });
+      },
+    });
+  };
+
+  const requestDeleteSite = (site: StudentSiteItem) => {
+    if (!isAuthorized) return;
+    setPendingConfirm({
+      title: `מחיקת האתר "${site.title}" מהפורטל?`,
+      description: 'האתר יימחק לצמיתות ממסד הנתונים Firestore.',
+      confirmLabel: 'מחיקה לצמיתות',
+      isDestructive: true,
+      execute: async () => {
+        await deleteSiteInFirestore(site.id);
+        await loadConsoleData();
+        setStatusMessage({
+          type: 'success',
+          text: `האתר "${site.title}" נמחק מהפורטל.`,
+        });
+      },
+    });
+  };
+
+  const handleInspectorComputerImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    site: StudentSiteItem
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !isAuthorized) return;
+
+    setPreviewActionSiteId(site.id);
+    setStatusMessage(null);
+    try {
+      const processed = await processComputerImageForUpload(file);
+      const uploadedUrl = await uploadSiteCoverToStorage(
+        site.id,
+        processed.blob,
+        processed.extension,
+        processed.contentType
+      );
+      await updateSiteInFirestore(site.id, {
+        title: site.title,
+        creators: site.creators,
+        creatorNote: site.creatorNote,
+        grade: site.grade,
+        category: site.category,
+        tags: site.tags,
+        isFeatured: site.isFeatured,
+        description: site.description,
+        siteUrl: site.siteUrl,
+        imageUrl: uploadedUrl,
+        status: site.status,
+      });
+      await loadConsoleData();
+      setStatusMessage({
+        type: 'success',
+        text: `התמונה מהמחשב הועלתה ונשמרה בכרטיסיית "${site.title}".`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'העלאת התמונה מהמחשב נכשלה.',
+      });
+    } finally {
+      setPreviewActionSiteId(null);
+    }
+  };
+
+  const handleQuickGenerateAndSaveSitePreview = async (site: StudentSiteItem) => {
+    if (!isAuthorized) return;
+    setPreviewActionSiteId(site.id);
+    setStatusMessage(null);
+
+    let generatedBlob: Blob | null = null;
+    let nextImageUrl = '';
+    let savedModeLabel = '';
+
+    try {
+      generatedBlob = await renderSmartCoverPngBlob({
+        title: site.title,
+        creatorsText: site.creators.join(', '),
+        grade: site.grade,
+        primaryTag: site.tags[0] || site.category,
+      });
+
+      if (isFirebaseStorageConfigured) {
+        try {
+          nextImageUrl = await uploadSiteCoverToStorage(site.id, generatedBlob);
+          savedModeLabel = 'עטיפת נושא בענן';
+        } catch (storageErr) {
+          if (isPubliclyCapturableUrl(site.siteUrl)) {
+            nextImageUrl = buildAutoScreenshotUrl(site.siteUrl, 1200, 675);
+            savedModeLabel = 'צילום מסך אוטומטי';
+          } else {
+            throw storageErr;
+          }
+        }
+      } else if (isPubliclyCapturableUrl(site.siteUrl)) {
+        nextImageUrl = buildAutoScreenshotUrl(site.siteUrl, 1200, 675);
+        savedModeLabel = 'צילום מסך אוטומטי';
+      } else {
+        throw new Error(
+          'Storage טרם הופעל בפרויקט והאתר ארגוני. העלו תמונה מהמחשב או הורידו PNG.'
+        );
+      }
+
+      await updateSiteInFirestore(site.id, {
+        title: site.title,
+        creators: site.creators,
+        creatorNote: site.creatorNote,
+        grade: site.grade,
+        category: site.category,
+        tags: site.tags,
+        isFeatured: site.isFeatured,
+        description: site.description,
+        siteUrl: site.siteUrl,
+        imageUrl: nextImageUrl,
+        status: site.status,
+      });
+
+      await loadConsoleData();
+      setStatusMessage({
+        type: 'success',
+        text: `נשמרה תמונת שער עבור "${site.title}" (${savedModeLabel}).`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'שמירת התמונה נכשלה.',
+        actionLabel: generatedBlob ? 'הורד PNG' : undefined,
+        onAction: generatedBlob
+          ? () => triggerCoverPngDownload(generatedBlob!, site.title)
+          : undefined,
+      });
+    } finally {
+      setPreviewActionSiteId(null);
+    }
+  };
+
+  // --- כלים (CSV, השלמת תמונות, מורשים) ---
+  const handleCsvFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed = parseCSV(text, { includeAllStatuses: true });
+      if (parsed.length === 0) {
+        setStatusMessage({
+          type: 'error',
+          text: 'לא נמצאו שורות תקינות בקובץ ה-CSV. ודאו עמודות title ו-siteUrl.',
+        });
+        return;
+      }
+
+      setPendingConfirm({
+        title: `ייבוא ${parsed.length} אתרים מהקובץ "${file.name}"?`,
+        description: 'האתרים יישמרו ב-Firestore כולל תוויות וסטטוס.',
+        confirmLabel: `אישור וייבוא (${parsed.length})`,
+        execute: async () => {
+          const stats = await upsertImportedSitesToFirestore(parsed);
+          await loadConsoleData();
+          setStatusMessage({
+            type: 'success',
+            text: `ייבוא CSV הושלם: נוספו ${stats.added}, עודכנו ${stats.updated}.`,
+          });
+        },
+      });
+    } catch {
+      setStatusMessage({
+        type: 'error',
+        text: 'קריאת קובץ ה-CSV נכשלה.',
+      });
+    }
+  };
+
+  const handleExportCsvBackup = () => {
+    const csvContent = exportSitesToCSV(adminSites);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `hana-senesh-google-sites-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const requestBatchGenerateMissingPreviews = () => {
+    if (!isAuthorized) return;
+    const targets = adminSites.filter((s) => !s.imageUrl.trim());
+    if (targets.length === 0) return;
+
+    setPendingConfirm({
+      title: `השלמת תמונות שער ל-${targets.length} אתרים?`,
+      description:
+        'עבור כל אתר שחסרה בו תמונה תופק עטיפת נושא בענן או צילום מסך אוטומטי.',
+      confirmLabel: `צור ושמור (${targets.length})`,
+      execute: async () => {
+        let updatedCount = 0;
+        let storageAvailable = isFirebaseStorageConfigured;
+
+        for (const site of targets) {
+          let nextUrl = '';
+          if (storageAvailable) {
+            try {
+              const blob = await renderSmartCoverPngBlob({
+                title: site.title,
+                creatorsText: site.creators.join(', '),
+                grade: site.grade,
+                primaryTag: site.tags[0] || site.category,
+              });
+              nextUrl = await uploadSiteCoverToStorage(site.id, blob);
+            } catch {
+              storageAvailable = false;
+            }
+          }
+
+          if (!nextUrl && isPubliclyCapturableUrl(site.siteUrl)) {
+            nextUrl = buildAutoScreenshotUrl(site.siteUrl, 1200, 675);
+          }
+
+          if (!nextUrl) continue;
+
+          await updateSiteInFirestore(site.id, {
+            title: site.title,
+            creators: site.creators,
+            creatorNote: site.creatorNote,
+            grade: site.grade,
+            category: site.category,
+            tags: site.tags,
+            isFeatured: site.isFeatured,
+            description: site.description,
+            siteUrl: site.siteUrl,
+            imageUrl: nextUrl,
+            status: site.status,
+          });
+          updatedCount += 1;
+        }
+
+        await loadConsoleData();
+        setStatusMessage({
+          type: updatedCount > 0 ? 'success' : 'error',
+          text:
+            updatedCount > 0
+              ? `הושלמו תמונות שער ל-${updatedCount} מתוך ${targets.length} אתרים.`
+              : 'העלאה אוטומטית ל-Storage נכשלה. ודאו ש-Storage מופעל או העלו תמונה מהמחשב.',
+        });
+      },
+    });
+  };
+
   const requestAddEditor = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSuperAdmin) return;
-
     const trimmed = newEditorEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setStatusMessage({
-        type: 'error',
-        text: 'אנא הזינו כתובת אימייל תקינה.',
-      });
+      setStatusMessage({ type: 'error', text: 'אנא הזינו כתובת אימייל תקינה.' });
       return;
     }
-
     if (editors.some((ed) => ed.email.toLowerCase() === trimmed)) {
       setStatusMessage({
         type: 'error',
-        text: 'כתובת אימייל זו כבר נמצאת ברשימת המורשים לעריכה.',
+        text: 'כתובת אימייל זו כבר נמצאת ברשימת המורשים.',
       });
       return;
     }
 
     setPendingConfirm({
-      title: `הוספת ${trimmed} לרשימת המורשים לעריכה?`,
-      description:
-        'המשתמש יקבל הרשאת עריכה בפורטל ויוכל לבדוק, לאשר ולערוך אתרי תלמידים לאחר התחברות עם Google.',
-      confirmLabel: 'אישור והוספת מורשה',
+      title: `הוספת ${trimmed} למורשי העריכה?`,
+      description: 'המשתמש יקבל גישה למסוף הניהול ולניהול כרטיסיות בדף האתרים.',
+      confirmLabel: 'הוספת מורשה',
       execute: async () => {
         await addEditorToFirestore(trimmed, userEmail);
         setNewEditorEmail('');
         await loadConsoleData();
         setStatusMessage({
           type: 'success',
-          text: `${trimmed} נוסף לרשימת המורשים לעריכה בהצלחה!`,
+          text: `${trimmed} נוסף לרשימת המורשים.`,
         });
       },
     });
@@ -1733,18 +1618,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   const requestRemoveEditor = (editor: AuthorizedEditor) => {
     if (!isSuperAdmin) return;
-
     setPendingConfirm({
       title: `הסרת ${editor.email} מרשימת המורשים?`,
-      description: 'המשתמש יאבד מיד את הרשאת העריכה בפורטל ויוסר מרשימת המורשים.',
-      confirmLabel: 'אישור והסרה',
+      description: 'המשתמש יאבד מיד את הרשאת הניהול בפורטל.',
+      confirmLabel: 'הסרת מורשה',
       isDestructive: true,
       execute: async () => {
         await removeEditorFromFirestore(editor.email);
         await loadConsoleData();
         setStatusMessage({
           type: 'success',
-          text: `${editor.email} הוסר מרשימת המורשים לעריכה.`,
+          text: `${editor.email} הוסר מרשימת המורשים.`,
         });
       },
     });
@@ -1770,9 +1654,131 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
   };
 
-  const formLinkCheck = siteForm.siteUrl.trim()
-    ? inspectGoogleSiteUrl(siteForm.siteUrl, false)
+  // מטא-דאטה של ענף פעיל לכותרת ול-Breadcrumb
+  const activeContextMeta: Record<
+    TreeNodeId,
+    { stage: string; label: string; hint: string; guide: GuideSectionId }
+  > = {
+    'prompts:waiting': {
+      stage: 'שלב 1 · הפקת פרומפטים',
+      label: 'ממתינים להפקה',
+      hint: 'בחרו פרומפט מהרשימה, צרו ממנו תוצר ושמרו קישור להעברה לשלב 2.',
+      guide: 'admin-prompts-canvas',
+    },
+    'prompts:ready': {
+      stage: 'שלב 1 · הפקת פרומפטים',
+      label: 'הופקו · מוכנים להעברה לשלב 2',
+      hint: 'פרומפטים שהופקו אך טרם הועברו לתור האישור בשלב 2.',
+      guide: 'admin-prompts-canvas',
+    },
+    'prompts:all': {
+      stage: 'שלב 1 · הפקת פרומפטים',
+      label: 'כל הפרומפטים',
+      hint: 'מאגר כל הפרומפטים של התלמידים והמורים.',
+      guide: 'admin-prompts-canvas',
+    },
+    'sites:pending': {
+      stage: 'שלב 2 · בדיקה ואישור אתרים',
+      label: 'ממתינים לאישור',
+      hint: 'אתרים ותוצרים שהוגשו או הועברו משלב 1 וממתינים לבדיקה ציבורית ולאישור.',
+      guide: 'admin-moderation',
+    },
+    'sites:approved': {
+      stage: 'שלב 2 · בדיקה ואישור אתרים',
+      label: 'מאושרים בפורטל',
+      hint: 'אתרים גלויים לכל המבקרים בדף האתרים.',
+      guide: 'admin-moderation',
+    },
+    'sites:featured': {
+      stage: 'שלב 2 · בדיקה ואישור אתרים',
+      label: 'נבחרים בדף הראשי',
+      hint: 'האתרים המופיעים במדור הפתיחה של הפורטל.',
+      guide: 'admin-moderation',
+    },
+    'sites:missing-image': {
+      stage: 'שלב 2 · בדיקה ואישור אתרים',
+      label: 'חסרה תמונת שער',
+      hint: 'אתרים שעדיין מוצגת בהם עטיפה זמנית בלבד — העלו תמונה או שמרו עטיפה בענן.',
+      guide: 'admin-previews',
+    },
+    'sites:rejected': {
+      stage: 'שלב 2 · בדיקה ואישור אתרים',
+      label: 'נדחו / מוסתרים',
+      hint: 'אתרים שהוסרו מהתצוגה הציבורית וניתן לערוך או להחזירם.',
+      guide: 'admin-moderation',
+    },
+    'sites:all': {
+      stage: 'שלב 2 · בדיקה ואישור אתרים',
+      label: 'כל האתרים',
+      hint: 'ניהול מלא של כל האתרים, הכרטיסיות והמשובים.',
+      guide: 'admin-moderation',
+    },
+    'tools:editors': {
+      stage: 'הגדרות וכלים',
+      label: 'מורשי עריכה',
+      hint: 'ניהול המורים ותלמידי קבוצת המצויינות המורשים לניהול.',
+      guide: 'admin-editors',
+    },
+    'tools:csv-media': {
+      stage: 'הגדרות וכלים',
+      label: 'ייבוא/ייצוא CSV והשלמת תמונות',
+      hint: 'גיבוי רשימת האתרים, ייבוא מרוכז והשלמת תמונות שער לחסרים.',
+      guide: 'admin-previews',
+    },
+    'tools:deploy': {
+      stage: 'הגדרות וכלים',
+      label: 'חיבור ופריסה (GitHub)',
+      hint: 'הגדרת Secret עבור פריסה אוטומטית ב-GitHub Pages.',
+      guide: 'admin-editors',
+    },
+  };
+
+  const currentMeta = activeContextMeta[activeNode];
+
+  const renderTreeButton = (
+    nodeId: TreeNodeId,
+    label: string,
+    count?: number,
+    highlight?: 'amber' | 'lime' | 'cyan'
+  ) => {
+    const isActive = activeNode === nodeId;
+    const badgeClasses = isActive
+      ? 'bg-white text-slate-950'
+      : highlight === 'amber' && (count || 0) > 0
+        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+        : highlight === 'lime' && (count || 0) > 0
+          ? 'bg-lime-100 text-lime-900 border border-lime-300'
+          : 'bg-slate-200/70 text-slate-700';
+
+    return (
+      <button
+        key={nodeId}
+        type="button"
+        onClick={() => setActiveNode(nodeId)}
+        className={`w-full min-h-9 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors text-right cursor-pointer ${
+          isActive
+            ? 'bg-slate-950 text-white'
+            : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-950'
+        }`}
+      >
+        <span className="truncate">{label}</span>
+        {typeof count === 'number' && (
+          <span
+            className={`px-1.5 py-0.5 rounded text-[11px] font-black tabular-nums shrink-0 ${badgeClasses}`}
+          >
+            {count}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  const selectedSiteUrlCheck = selectedSite
+    ? inspectGoogleSiteUrl(selectedSite.siteUrl, false)
     : null;
+  const selectedPromptLinkedSite = selectedPrompt
+    ? findLinkedSiteForPrompt(selectedPrompt)
+    : undefined;
 
   return (
     <div
@@ -1783,1721 +1789,1209 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col bg-white sm:border-2 border-slate-950 rounded-none sm:rounded-2xl sm:shadow-[8px_8px_0px_#06b6d4] overflow-hidden"
+        className="relative w-full max-w-6xl h-[100dvh] sm:h-[88vh] flex flex-col bg-white sm:border-2 border-slate-950 rounded-none sm:rounded-2xl sm:shadow-[8px_8px_0px_#06b6d4] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* כותרת המסוף */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-3 bg-slate-950 text-white border-b-2 border-lime-400 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-lime-400 text-slate-950 inline-flex items-center justify-center shrink-0">
-              <Database className="w-5 h-5" aria-hidden="true" />
+        {/* סרגל עליון קומפקטי */}
+        <header className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 bg-slate-950 text-white border-b-2 border-lime-400 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-lime-400 text-slate-950 inline-flex items-center justify-center shrink-0">
+              <FolderTree className="w-4 h-4" aria-hidden="true" />
             </div>
-            <div>
-              <h2 id="admin-console-title" className="font-display text-lg font-extrabold">
-                ניהול פורטל אתרי Google Sites ומורשים
+            <div className="min-w-0">
+              <h2
+                id="admin-console-title"
+                className="font-display text-base sm:text-lg font-black truncate"
+              >
+                ניהול הפורטל · מהלך הפקה ואישור
               </h2>
-              <p className="text-xs text-slate-300">
-                ניהול ארגוני ב-Firestore בלבד · גישה למורשים
-              </p>
+              {user && isAuthorized && (
+                <div className="flex items-center gap-2 text-[11px] text-slate-300 truncate">
+                  <span className="font-mono" dir="ltr">
+                    {user.email}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-lime-300 font-bold">
+                    {isSuperAdmin ? 'סופר אדמין' : 'מורשה עריכה'}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            {isAuthorized && (
+              <button
+                type="button"
+                onClick={() => void loadConsoleData()}
+                disabled={isLoadingData}
+                className="min-h-8 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">רענון</span>
+              </button>
+            )}
             <GuideInfoButton
-              sectionId={
-                activeTab === 'prompts'
-                  ? 'admin-prompts-canvas'
-                  : activeTab === 'editors'
-                    ? 'admin-editors'
-                    : 'admin-moderation'
-              }
+              sectionId={currentMeta.guide}
               onOpenGuide={onOpenGuide}
               variant="neon"
               showText
-              label="מדריך ניהול"
+              label="מדריך"
             />
             {user && (
               <button
                 type="button"
                 onClick={onSignOut}
-                className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                className="min-h-8 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 text-xs font-semibold hover:bg-slate-800 cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>התנתקות</span>
+                <span className="hidden sm:inline">התנתקות</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
               aria-label="סגירת חלון ניהול"
-              className="min-w-9 min-h-9 inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 cursor-pointer"
+              className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 cursor-pointer"
             >
-              <X className="w-5 h-5" aria-hidden="true" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* תוכן */}
-        <div className="overflow-y-auto p-3 sm:p-5 space-y-4">
-          {statusMessage && (
-            <div
-              role={statusMessage.type === 'error' ? 'alert' : 'status'}
-              className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border-2 text-sm ${
-                statusMessage.type === 'error'
-                  ? 'bg-rose-50 border-rose-500 text-rose-950'
-                  : 'bg-emerald-50 border-emerald-600 text-emerald-950'
-              }`}
-            >
-              <div className="flex items-start gap-2.5">
-                {statusMessage.type === 'error' ? (
-                  <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                )}
-                <span>{statusMessage.text}</span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {statusMessage.actionLabel && statusMessage.onAction && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      statusMessage.onAction?.();
-                      setStatusMessage(null);
-                    }}
-                    className="min-h-8 px-3 py-1 rounded-lg border border-slate-950 bg-amber-300 hover:bg-amber-200 text-slate-950 text-xs font-extrabold whitespace-nowrap cursor-pointer"
-                  >
-                    {statusMessage.actionLabel}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setStatusMessage(null)}
-                  aria-label="סגירת הודעה"
-                  className="p-0.5 rounded hover:bg-black/5 cursor-pointer"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!user ? (
-            <div className="rounded-2xl border-2 border-slate-950 bg-slate-50 p-6 sm:p-8 text-center space-y-4">
+        {/* גוף המסוף */}
+        {!user ? (
+          <div className="flex-1 overflow-y-auto p-6 flex items-center justify-center">
+            <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-slate-50 p-6 sm:p-8 text-center space-y-4">
               <ShieldCheck className="w-11 h-11 text-blue-600 mx-auto" aria-hidden="true" />
-              <div className="space-y-1.5 max-w-lg mx-auto">
-                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-800">
-                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>סטטוס חיבור: לא מחובר לחשבון</span>
-                </div>
+              <div className="space-y-1.5">
                 <h3 className="font-display text-xl font-extrabold text-slate-950">
-                  התחברו עם חשבון Google הארגוני לניהול הפורטל
+                  התחברות לניהול הפורטל
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  התחברו באמצעות חשבון מנהל או חשבון מורשה עריכה, כדי לבדוק, לתייג, לבחור אתרים מומלצים לדף הראשי ולאשר אתרי תלמידים. לאורחים וצופים אין צורך בהתחברות.
+                  התחברו באמצעות חשבון Google הארגוני המורשה כדי להפיק פרומפטים ולאשר אתרי תלמידים.
                 </p>
               </div>
-              <div className="pt-1 space-y-2">
-                <GoogleSignInButton
-                  onClick={handleSignInClick}
-                  disabled={false}
-                  label={isSigningIn ? 'פתח חלון התחברות Google בחזית מחדש' : 'התחברות עם Google'}
-                />
-                {isSigningIn && (
-                  <p className="text-xs font-bold text-blue-700">
-                    חלון ההתחברות של Google נפתח מעל חלון הדפדפן. אם אינכם רואים אותו, לחצו שוב כדי להעלותו לחזית.
+              <GoogleSignInButton
+                onClick={handleSignInClick}
+                disabled={false}
+                label={isSigningIn ? 'פתח חלון התחברות בחזית' : 'התחברות עם Google'}
+              />
+            </div>
+          </div>
+        ) : !isAuthorized ? (
+          <div className="flex-1 overflow-y-auto p-6 flex items-center justify-center">
+            <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center space-y-3">
+              {isCheckingAuth ? (
+                <p className="text-sm font-bold text-slate-700">בודק הרשאות ניהול...</p>
+              ) : (
+                <>
+                  <AlertTriangle className="w-10 h-10 text-rose-600 mx-auto" aria-hidden="true" />
+                  <h3 className="font-display text-lg font-black text-slate-950">
+                    החשבון מחובר אך ללא הרשאת ניהול
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600">
+                    כתובת <strong dir="ltr">{user.email}</strong> אינה מופיעה ברשימת מורשי העריכה.
                   </p>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+            {/* תפריט עץ היררכי (צד ימין ב-RTL) */}
+            <aside
+              aria-label="עץ ניווט מהלך הפקה ואישור"
+              className="w-full md:w-72 shrink-0 bg-slate-50 border-b md:border-b-0 md:border-e border-slate-200 overflow-y-auto p-3 space-y-3 max-h-56 md:max-h-none"
+            >
+              {/* שלב 1 */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenBranches((prev) => ({ ...prev, stage1: !prev.stage1 }))
+                  }
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 bg-pink-50/70 border-b border-slate-200 text-right cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black text-pink-700">
+                      שלב 1 · הפקה מפרומפטים
+                    </div>
+                    <div className="text-[11px] text-slate-600 truncate">
+                      רעיונות תלמידים ← קישור חי
+                    </div>
+                  </div>
+                  {openBranches.stage1 ? (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronLeft className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+                {openBranches.stage1 && (
+                  <div className="p-1.5 space-y-1">
+                    {renderTreeButton(
+                      'prompts:waiting',
+                      'ממתינים להפקה',
+                      promptCounts.waiting,
+                      'amber'
+                    )}
+                    {renderTreeButton(
+                      'prompts:ready',
+                      'הופקו · מוכנים להעברה',
+                      promptCounts.ready,
+                      'cyan'
+                    )}
+                    {renderTreeButton('prompts:all', 'כל הפרומפטים', promptCounts.all)}
+                  </div>
                 )}
               </div>
-            </div>
-          ) : (
-            <>
+
+              {/* מחבר זרימה הררכי משלב 1 לשלב 2 */}
               <div
-                className={`flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border-2 ${
-                  isAuthorized
-                    ? 'bg-emerald-50 border-emerald-500'
-                    : isCheckingAuth
-                      ? 'bg-slate-50 border-slate-300'
-                      : 'bg-rose-50 border-rose-400'
-                }`}
+                aria-hidden="true"
+                className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-slate-500 py-0.5"
               >
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-extrabold text-slate-950">סטטוס חיבור:</span>
-                  <span className="font-mono font-bold text-slate-800" dir="ltr">
-                    {user.email}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  {isSuperAdmin ? (
-                    <span className="inline-flex items-center gap-1 font-extrabold text-emerald-800">
-                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                      <span>מחובר כסופר אדמין (שליטה מלאה בענן)</span>
-                    </span>
-                  ) : isAuthorized ? (
-                    <span className="inline-flex items-center gap-1 font-extrabold text-blue-800">
-                      <Shield className="w-4 h-4" aria-hidden="true" />
-                      <span>מחובר כמורשה עריכה בענן</span>
-                    </span>
-                  ) : isCheckingAuth ? (
-                    <span className="text-slate-600 font-bold">בודק הרשאות...</span>
+                <ArrowDown className="w-3.5 h-3.5 text-indigo-600" />
+                <span>העברה לתור האישור (שלב 2)</span>
+              </div>
+
+              {/* שלב 2 */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenBranches((prev) => ({ ...prev, stage2: !prev.stage2 }))
+                  }
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 bg-lime-50/80 border-b border-slate-200 text-right cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black text-emerald-800">
+                      שלב 2 · בדיקה ואישור אתרים
+                    </div>
+                    <div className="text-[11px] text-slate-600 truncate">
+                      בדיקת קישור ← פרסום בגלריה
+                    </div>
+                  </div>
+                  {openBranches.stage2 ? (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
                   ) : (
-                    <span className="inline-flex items-center gap-1 font-bold text-rose-700">
-                      <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                      <span>מחובר לחשבון, אך ללא הרשאת עריכה ברשימה</span>
-                    </span>
+                    <ChevronLeft className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+                {openBranches.stage2 && (
+                  <div className="p-1.5 space-y-1">
+                    {renderTreeButton(
+                      'sites:pending',
+                      'ממתינים לאישור',
+                      siteCounts.pending,
+                      'amber'
+                    )}
+                    {renderTreeButton(
+                      'sites:approved',
+                      'מאושרים בפורטל',
+                      siteCounts.approved,
+                      'lime'
+                    )}
+                    {renderTreeButton(
+                      'sites:featured',
+                      'נבחרים בדף הראשי',
+                      siteCounts.featured
+                    )}
+                    {renderTreeButton(
+                      'sites:missing-image',
+                      'חסרה תמונת שער',
+                      siteCounts.missingImage
+                    )}
+                    {renderTreeButton('sites:rejected', 'נדחו / מוסתרים', siteCounts.rejected)}
+                    {renderTreeButton('sites:all', 'כל האתרים', siteCounts.all)}
+                  </div>
+                )}
+              </div>
+
+              {/* ענף כלים והגדרות */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenBranches((prev) => ({ ...prev, tools: !prev.tools }))
+                  }
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-100 border-b border-slate-200 text-right cursor-pointer"
+                >
+                  <div className="flex items-center gap-1.5 text-[11px] font-black text-slate-800">
+                    <Settings2 className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                    <span>הגדרות, גיבוי וצוות</span>
+                  </div>
+                  {openBranches.tools ? (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronLeft className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+                {openBranches.tools && (
+                  <div className="p-1.5 space-y-1">
+                    {renderTreeButton('tools:editors', 'מורשי עריכה', editors.length)}
+                    {renderTreeButton('tools:csv-media', 'ייבוא/ייצוא CSV ותמונות')}
+                    {renderTreeButton('tools:deploy', 'חיבור ופריסה (GitHub)')}
+                  </div>
+                )}
+              </div>
+            </aside>
+
+            {/* מרחב העבודה הראשי */}
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-white">
+              {/* שורת הקשר (Breadcrumb + חיפוש + פעולה ראשית) */}
+              <div className="px-4 py-3 border-b border-slate-200 bg-white space-y-2.5 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                      <span>{currentMeta.stage}</span>
+                      <ChevronLeft className="w-3 h-3" aria-hidden="true" />
+                      <span className="text-slate-950 font-black">{currentMeta.label}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">{currentMeta.hint}</p>
+                  </div>
+
+                  {isStage1 && (
+                    <button
+                      type="button"
+                      onClick={handleOpenCreateAdminPrompt}
+                      className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <PlusCircle className="w-4 h-4" aria-hidden="true" />
+                      <span>פרומפט חדש</span>
+                    </button>
+                  )}
+
+                  {isStage2 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSiteManager?.(null, 'details')}
+                      className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <span>הוספת אתר חדש</span>
+                    </button>
                   )}
                 </div>
 
-                {isAuthorized && (
-                  <button
-                    type="button"
-                    onClick={loadConsoleData}
-                    disabled={isLoadingData}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                {/* חיפוש ממוקד לשלב הנוכחי */}
+                {(isStage1 || isStage2) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Search
+                        className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={isStage1 ? promptSearch : siteSearch}
+                        onChange={(e) =>
+                          isStage1
+                            ? setPromptSearch(e.target.value)
+                            : setSiteSearch(e.target.value)
+                        }
+                        placeholder={
+                          isStage1
+                            ? 'חיפוש פרומפט לפי שם, יוצר או כיתה...'
+                            : 'חיפוש אתר לפי שם, יוצרים, כיתה או קישור...'
+                        }
+                        className="w-full min-h-9 ps-9 pe-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs sm:text-sm focus:bg-white focus:border-slate-950 outline-none"
+                      />
+                    </div>
+
+                    {isStage2 && (
+                      <select
+                        aria-label="סינון לפי תווית"
+                        value={tagFilter}
+                        onChange={(e) => setTagFilter(e.target.value as TagFilter)}
+                        className="min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:border-slate-950 outline-none"
+                      >
+                        <option value="הכל">כל התוויות</option>
+                        {SITE_TAGS.map((tag) => (
+                          <option key={tag} value={tag}>
+                            {tag}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                {statusMessage && (
+                  <div
+                    role={statusMessage.type === 'error' ? 'alert' : 'status'}
+                    className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-semibold ${
+                      statusMessage.type === 'error'
+                        ? 'bg-rose-50 border-rose-300 text-rose-900'
+                        : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    }`}
                   >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>רענון נתונים</span>
-                  </button>
+                    <div className="flex items-center gap-2">
+                      {statusMessage.type === 'error' ? (
+                        <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{statusMessage.text}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {statusMessage.actionLabel && statusMessage.onAction && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            statusMessage.onAction?.();
+                            setStatusMessage(null);
+                          }}
+                          className="px-2.5 py-1 rounded bg-slate-950 text-lime-300 font-bold cursor-pointer whitespace-nowrap"
+                        >
+                          {statusMessage.actionLabel}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setStatusMessage(null)}
+                        aria-label="סגירת הודעה"
+                        className="p-0.5 hover:bg-black/5 rounded cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
 
-              {!isAuthorized && !isCheckingAuth ? (
-                <div
-                  role="alert"
-                  className="p-5 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-950 text-sm space-y-1.5"
-                >
-                  <div className="font-bold">
-                    לחשבון {user.email} אין הרשאת עריכה ברשימת המורשים של הפורטל.
-                  </div>
-                  <p>
-                    בקשו ממנהל הפורטל להוסיף את כתובת האימייל שלכם בלשונית &quot;רשימת מורשים לעריכה&quot;.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div className="px-3 py-2 rounded-xl border border-cyan-300 bg-cyan-50/70 text-xs text-slate-800 flex items-center gap-2">
-                    <Info className="w-4 h-4 text-cyan-800 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      אירוח מאובטח ב-GitHub Pages + Firebase · שמות תלמידים בפורמט שם פרטי וכינוי בלבד.
-                    </span>
-                  </div>
-
-                  {/* ניווט דו-שלבי ברור: שלב 1 (פרומפטים והפקה) ← שלב 2 (בדיקה ואישור אתרים) */}
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b-2 border-slate-200 pb-3.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('prompts')}
-                        className={`min-h-10 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border-2 text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
-                          activeTab === 'prompts'
-                            ? 'bg-slate-950 text-pink-300 border-slate-950'
-                            : 'bg-slate-100 text-slate-800 border-slate-300 hover:border-slate-950'
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-md text-xs font-black inline-flex items-center justify-center shrink-0 ${
-                            activeTab === 'prompts'
-                              ? 'bg-pink-300 text-slate-950'
-                              : 'bg-slate-300 text-slate-900'
-                          }`}
-                        >
-                          1
-                        </span>
-                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>ניהול / הוספת פרומפטים ({adminPrompts.length})</span>
-                        {promptCounts.waiting > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 text-[11px] font-black">
-                            {promptCounts.waiting} להפקה
+              {/* תצוגת פיצול: רשימה קומפקטית + מפקח צעדים ממוקד */}
+              {(isStage1 || isStage2) && (
+                <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
+                  {/* עמודת הרשימה */}
+                  <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-e border-slate-200 flex flex-col min-h-0 max-h-60 lg:max-h-none bg-white">
+                    {isStage1 && filteredPrompts.length > 0 && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs shrink-0">
+                        <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={allFilteredPromptsSelected}
+                            onChange={toggleSelectAllFilteredPrompts}
+                            className="w-3.5 h-3.5 accent-slate-950 rounded cursor-pointer"
+                          />
+                          <span>
+                            בחר הכל ({filteredPrompts.length})
                           </span>
-                        )}
-                      </button>
-
-                      <ArrowLeft
-                        className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block"
-                        aria-hidden="true"
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('sites')}
-                        className={`min-h-10 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border-2 text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
-                          activeTab === 'sites'
-                            ? 'bg-slate-950 text-lime-300 border-slate-950'
-                            : 'bg-slate-100 text-slate-800 border-slate-300 hover:border-slate-950'
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-md text-xs font-black inline-flex items-center justify-center shrink-0 ${
-                            activeTab === 'sites'
-                              ? 'bg-lime-400 text-slate-950'
-                              : 'bg-slate-300 text-slate-900'
-                          }`}
-                        >
-                          2
-                        </span>
-                        <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>אישור וניהול אתרים ({adminSites.length})</span>
-                        {counts.pending > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[11px] font-black">
-                            {counts.pending} לאישור
-                          </span>
-                        )}
-                      </button>
-
-                      <span className="hidden xl:inline-block h-6 w-px bg-slate-200 mx-0.5" aria-hidden="true" />
-
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('editors')}
-                        className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
-                          activeTab === 'editors'
-                            ? 'bg-slate-950 text-cyan-300 border-slate-950'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
-                        }`}
-                      >
-                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>מורשים ({editors.length})</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('deploy')}
-                        className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                          activeTab === 'deploy'
-                            ? 'bg-slate-950 text-amber-300 border-slate-950'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
-                        }`}
-                      >
-                        <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>פריסה ל-GitHub</span>
-                      </button>
-                    </div>
-
-                    {activeTab === 'prompts' && (
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={handleOpenCreateAdminPrompt}
-                          className="min-h-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 border-slate-950 bg-pink-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-pink-200 cursor-pointer whitespace-nowrap"
-                        >
-                          <Plus className="w-4 h-4" aria-hidden="true" />
-                          <span>הוספת פרומפט חדש</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {activeTab === 'sites' && (
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <input
-                          ref={csvInputRef}
-                          type="file"
-                          accept=".csv,text/csv"
-                          onChange={handleCsvFileSelected}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => csvInputRef.current?.click()}
-                          disabled={isWorking}
-                          className="min-h-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-slate-950 bg-cyan-300 text-slate-950 text-xs sm:text-sm font-extrabold hover:bg-cyan-200 cursor-pointer whitespace-nowrap"
-                        >
-                          <Upload className="w-4 h-4" aria-hidden="true" />
-                          <span>ייבוא CSV</span>
-                        </button>
-
-                        {adminSites.length > 0 && (
+                        </label>
+                        {selectedPromptIds.length > 0 && (
                           <button
                             type="button"
-                            onClick={handleExportCsvBackup}
-                            className="min-h-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs sm:text-sm font-bold hover:border-slate-950 cursor-pointer whitespace-nowrap"
+                            disabled={isWorking}
+                            onClick={requestDeleteSelectedPrompts}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white text-[11px] font-bold hover:bg-rose-700 cursor-pointer whitespace-nowrap"
                           >
-                            <Download className="w-4 h-4" aria-hidden="true" />
-                            <span>גיבוי CSV</span>
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            <span>מחק מסומנים ({selectedPromptIds.length})</span>
                           </button>
                         )}
-
-                        <button
-                          type="button"
-                          onClick={handleOpenAddSite}
-                          className="min-h-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-lime-300 cursor-pointer whitespace-nowrap"
-                        >
-                          <Plus className="w-4 h-4" aria-hidden="true" />
-                          <span>הוספת אתר ישירות</span>
-                        </button>
                       </div>
                     )}
-                  </div>
 
-                  {/* שלב 2: תוכן טאב בדיקה ואישור אתרים לפורטל */}
-                  {activeTab === 'sites' && (
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl border border-lime-400 bg-lime-50/70 text-slate-900 text-xs sm:text-sm">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
-                          <span>
-                            <strong>שלב 2 · בדיקה ואישור אתרים:</strong> פתחו את האתר לבדיקה, ודאו תמונת שער, ולחצו על <strong>&quot;אשר לפרסום&quot;</strong> כדי להציגו בפורטל.
-                          </span>
+                    <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                      {isStage1 ? (
+                        filteredPrompts.length === 0 ? (
+                          <div className="p-6 text-center text-xs text-slate-500">
+                            אין פרומפטים בענף זה.
+                          </div>
+                        ) : (
+                          filteredPrompts.map((prompt) => {
+                            const isSelected = selectedPrompt?.id === prompt.id;
+                            const isChecked = selectedPromptIdSet.has(prompt.id);
+                            const linked = findLinkedSiteForPrompt(prompt);
+                            const track = getCreationTrackConfig(
+                              prompt.creationType ?? prompt.wizardState?.creationType
+                            );
+
+                            return (
+                              <div
+                                key={prompt.id}
+                                onClick={() => setSelectedPromptId(prompt.id)}
+                                role="button"
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setSelectedPromptId(prompt.id);
+                                  }
+                                }}
+                                className={`flex items-start gap-2.5 px-3 py-2.5 text-right transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-cyan-50 border-s-4 border-s-slate-950'
+                                    : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  aria-label={`סימון ${prompt.promptName}`}
+                                  checked={isChecked}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={() => toggleSelectPrompt(prompt.id)}
+                                  className="mt-1 w-3.5 h-3.5 accent-slate-950 rounded cursor-pointer shrink-0"
+                                />
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-xs sm:text-sm text-slate-950 truncate">
+                                      {prompt.promptName}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 whitespace-nowrap ${
+                                        linked
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : prompt.productionStatus === 'הופק'
+                                            ? 'bg-cyan-100 text-cyan-900'
+                                            : 'bg-amber-100 text-amber-900'
+                                      }`}
+                                    >
+                                      {linked
+                                        ? 'הועבר לשלב 2'
+                                        : prompt.productionStatus === 'הופק'
+                                          ? 'הופק'
+                                          : 'ממתין'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-600 truncate">
+                                    {prompt.creatorFirstName} · כיתה {prompt.className} ·{' '}
+                                    {track.shortLabel}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )
+                      ) : filteredSites.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-500">
+                          אין אתרים בענף זה.
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('prompts')}
-                          className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:border-slate-950 cursor-pointer whitespace-nowrap"
-                        >
-                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>חזור לשלב 1: פרומפטים</span>
-                        </button>
-                      </div>
-
-                      {/* סינון לפי סטטוס + חיפוש + תווית + נבחרים */}
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
-                          {(
-                            [
-                              { id: 'ממתין', label: `ממתינים לאישור (${counts.pending})` },
-                              { id: 'הכל', label: `הכל (${counts.all})` },
-                              { id: 'מאושר', label: `מאושרים (${counts.approved})` },
-                              { id: 'נדחה', label: `נדחו (${counts.rejected})` },
-                            ] as const
-                          ).map((tab) => (
+                      ) : (
+                        filteredSites.map((site) => {
+                          const isSelected = selectedSite?.id === site.id;
+                          return (
                             <button
-                              key={tab.id}
+                              key={site.id}
                               type="button"
-                              onClick={() => setStatusFilter(tab.id)}
-                              className={`px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
-                                statusFilter === tab.id
-                                  ? 'bg-slate-900 text-white border-slate-900'
-                                  : tab.id === 'ממתין' && counts.pending > 0
-                                    ? 'bg-amber-100 text-amber-950 border-amber-300 hover:border-amber-500'
-                                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'
+                              onClick={() => setSelectedSiteId(site.id)}
+                              className={`w-full flex items-start justify-between gap-2 px-3.5 py-2.5 text-right transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-lime-50 border-s-4 border-s-slate-950'
+                                  : 'hover:bg-slate-50'
                               }`}
                             >
-                              {tab.label}
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  {site.isFeatured && (
+                                    <Star
+                                      className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className="font-bold text-xs sm:text-sm text-slate-950 truncate">
+                                    {site.title}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-600 truncate">
+                                  {site.creators.join(', ')} · {site.grade} ·{' '}
+                                  {site.tags[0] || site.category}
+                                </div>
+                              </div>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 whitespace-nowrap ${
+                                  site.status === 'מאושר'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : site.status === 'ממתין'
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : 'bg-rose-100 text-rose-800'
+                                }`}
+                              >
+                                {site.status}
+                              </span>
                             </button>
-                          ))}
-                        </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
 
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                          <div className="relative w-full sm:w-52">
-                            <Search
-                              className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none"
-                              aria-hidden="true"
-                            />
-                            <input
-                              type="search"
-                              value={siteSearch}
-                              onChange={(e) => setSiteSearch(e.target.value)}
-                              placeholder="חיפוש אתר, יוצר, שכבה..."
-                              aria-label="חיפוש באתרי התלמידים"
-                              className="w-full min-h-8 ps-8 pe-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-normal focus:outline-none focus:border-slate-950"
-                            />
+                  {/* עמודת המפקח הממוקד (פריט נבחר יחיד) */}
+                  <div className="lg:col-span-7 overflow-y-auto p-4 sm:p-5 bg-slate-50/50">
+                    {isStage1 ? (
+                      !selectedPrompt ? (
+                        <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 p-8">
+                          <FileText className="w-10 h-10 text-slate-300 mb-2" />
+                          <p className="text-sm font-bold text-slate-700">
+                            בחרו פרומפט מהרשימה לצפייה, הפקה והעברה לשלב 2
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {/* כותרת הפריט */}
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <h3 className="font-display text-lg font-black text-slate-950">
+                                  {selectedPrompt.promptName}
+                                </h3>
+                                <p className="text-xs text-slate-600 mt-0.5">
+                                  שם היצירה: <strong>{selectedPrompt.gameName}</strong> · יוצר/ת:{' '}
+                                  <strong>{selectedPrompt.creatorFirstName}</strong> (כיתה{' '}
+                                  {selectedPrompt.className}) ·{' '}
+                                  {
+                                    getCreationTrackConfig(
+                                      selectedPrompt.creationType ??
+                                        selectedPrompt.wizardState?.creationType
+                                    ).shortLabel
+                                  }
+                                </p>
+                                <p className="text-[11px] text-slate-400 mt-0.5">
+                                  עודכן: {formatPromptDateTime(selectedPrompt.updatedAt)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditAdminPrompt(selectedPrompt)}
+                                  className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:border-slate-950 text-xs font-bold text-slate-800 cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>עריכת פרטים וטקסט</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => requestDeleteAdminPrompt(selectedPrompt)}
+                                  aria-label="מחיקת פרומפט"
+                                  className="min-h-8 inline-flex items-center justify-center px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
                           </div>
 
-                          <select
-                            aria-label="סינון לפי תווית"
-                            value={tagFilter}
-                            onChange={(e) => setTagFilter(e.target.value as TagFilter)}
-                            className="min-h-8 px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 cursor-pointer"
-                          >
-                            <option value="הכל">כל התוויות</option>
-                            {SITE_TAGS.map((tag) => (
-                              <option key={tag} value={tag}>
-                                {tag}
-                              </option>
-                            ))}
-                          </select>
+                          {/* צעד א׳: תוכן הפרומפט */}
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-black text-slate-900">
+                                1. תוכן הפרומפט להעתקה
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopyAdminPrompt(selectedPrompt)}
+                                  className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                                >
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {copiedPromptId === selectedPrompt.id ? 'הועתק!' : 'העתק'}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadAdminPrompt(selectedPrompt)}
+                                  className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>TXT</span>
+                                </button>
+                              </div>
+                            </div>
+                            <pre className="max-h-40 overflow-y-auto p-3 rounded-lg bg-slate-950 text-slate-100 text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                              {selectedPrompt.promptText}
+                            </pre>
+                          </div>
 
-                          <button
-                            type="button"
-                            onClick={() => setOnlyFeatured((prev) => !prev)}
-                            className={`min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-lg border transition-colors cursor-pointer ${
-                              onlyFeatured
-                                ? 'bg-amber-300 text-slate-950 border-slate-950'
-                                : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'
-                            }`}
-                          >
-                            <Star
-                              className={`w-3.5 h-3.5 ${onlyFeatured ? 'fill-slate-950' : ''}`}
-                              aria-hidden="true"
-                            />
-                            <span className="tabular-nums">נבחרים ({counts.featured})</span>
-                          </button>
-
-                          {counts.missingImage > 0 && (
-                            <div className="inline-flex items-center gap-1.5">
+                          {/* צעד ב׳: הפקה ושמירת קישור */}
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-black text-slate-900">
+                                2. הפקה ושמירת קישור לתוצר
+                              </span>
                               <button
                                 type="button"
                                 disabled={isWorking}
-                                onClick={requestBatchGenerateMissingPreviews}
-                                className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-indigo-400 bg-indigo-50 text-indigo-950 font-extrabold hover:bg-indigo-100 cursor-pointer disabled:opacity-60 tabular-nums"
-                              >
-                                <ImagePlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                <span>השלם תמונות לחסרים ({counts.missingImage})</span>
-                              </button>
-                              <GuideInfoButton
-                                sectionId="admin-previews"
-                                onOpenGuide={onOpenGuide}
-                                label="הסבר על השלמת תצוגות מקדימות בענן"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {showSiteForm && (
-                        <form
-                          onSubmit={requestSaveSite}
-                          className="p-5 rounded-xl border-2 border-slate-950 bg-slate-50 space-y-4"
-                        >
-                          <div className="flex items-center justify-between">
-                            <h3 className="font-display text-base font-extrabold text-slate-950">
-                              {editingSite
-                                ? `עריכת אתר: ${editingSite.title}`
-                                : 'הוספת אתר Google Sites חדש'}
-                            </h3>
-                            <button
-                              type="button"
-                              onClick={() => setShowSiteForm(false)}
-                              className="text-xs font-bold text-slate-600 hover:text-slate-950"
-                            >
-                              סגירה
-                            </button>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1">
-                                שם האתר *
-                              </label>
-                              <input
-                                type="text"
-                                required
-                                maxLength={120}
-                                value={siteForm.title}
-                                onChange={(e) =>
-                                  setSiteForm((f) => ({ ...f, title: e.target.value }))
-                                }
-                                className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1">
-                                יוצרים — שם פרטי וכינוי בלבד (הפרידו בפסיקים)
-                              </label>
-                              <input
-                                type="text"
-                                value={siteForm.creatorsText}
-                                onChange={(e) =>
-                                  setSiteForm((f) => ({ ...f, creatorsText: e.target.value }))
-                                }
-                                placeholder="למשל: נועה (שומרת הים), דניאל"
-                                className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                              />
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="block text-xs font-bold text-slate-700">
-                                קישור ל-Google Site המפורסם *
-                              </label>
-                              <input
-                                type="url"
-                                required
-                                dir="ltr"
-                                maxLength={500}
-                                value={siteForm.siteUrl}
-                                onChange={(e) =>
-                                  setSiteForm((f) => ({ ...f, siteUrl: e.target.value }))
-                                }
-                                placeholder="https://sites.google.com/edu-haifa.org.il/..."
-                                className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono"
-                              />
-                              {formLinkCheck && !formLinkCheck.isValid && (
-                                <p className="text-xs text-rose-700 font-semibold">
-                                  {formLinkCheck.errorMessage}
-                                </p>
-                              )}
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1">
-                                קישור לתמונת שער (Google Drive, Firebase Storage או URL)
-                              </label>
-                              <input
-                                type="text"
-                                dir="ltr"
-                                maxLength={500}
-                                value={siteForm.imageUrl}
-                                onChange={(e) =>
-                                  setSiteForm((f) => ({ ...f, imageUrl: e.target.value }))
-                                }
-                                placeholder="https://... (אופציונלי — או הפיקו אוטומטית למטה)"
-                                className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono"
-                              />
-                            </div>
-
-                            <div className="sm:col-span-2 p-3.5 rounded-xl border border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
-                              <div className="sm:col-span-5 aspect-video rounded-lg overflow-hidden border border-slate-950 bg-slate-900">
-                                <SitePreviewMedia
-                                  title={siteForm.title.trim() || 'שם האתר או היצירה'}
-                                  creatorsText={parseCreatorsList(siteForm.creatorsText).join(', ')}
-                                  grade={siteForm.grade}
-                                  primaryTag={siteForm.tags[0] || 'כרזה ומידע'}
-                                  siteUrl={siteForm.siteUrl}
-                                  imageUrl={siteForm.imageUrl}
-                                  variant="admin-preview"
-                                  onResolvedSourceChange={({ kind }) =>
-                                    setFormPreviewKind(kind)
-                                  }
-                                />
-                              </div>
-                              <div className="sm:col-span-7 space-y-2.5">
-                                <div className="space-y-0.5">
-                                  <div className="text-xs font-extrabold text-slate-950">
-                                    תצוגה מקדימה של כרטיסיית האתר (16:9)
-                                  </div>
-                                  <div className="text-xs text-slate-600">
-                                    מקור פעיל:{' '}
-                                    <span className="font-bold text-slate-900">
-                                      {formPreviewKind === 'saved'
-                                        ? 'קישור תמונה שמור'
-                                        : formPreviewKind === 'screenshot'
-                                          ? 'צילום מסך אוטומטי מהכתובת'
-                                          : 'עטיפת נושא חכמה (גיבוי אוטומטי)'}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={isGeneratingFormPreview || !siteForm.siteUrl.trim()}
-                                    onClick={() => handleApplyScreenshotToForm('siteForm')}
-                                    className="min-h-8 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 text-slate-800 text-xs font-bold hover:bg-slate-100 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  >
-                                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>צילום מסך מהכתובת</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={isGeneratingFormPreview}
-                                    onClick={() => handleGenerateAndUploadForForm('siteForm')}
-                                    className="min-h-8 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-indigo-950 bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  >
-                                    <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>
-                                      {isGeneratingFormPreview
-                                        ? 'מייצר ומעלה...'
-                                        : 'עטיפת נושא לענן'}
-                                    </span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={isGeneratingFormPreview}
-                                    onClick={() => handleDownloadCoverForForm('siteForm')}
-                                    className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  >
-                                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>הורד PNG</span>
-                                  </button>
-
-                                  {siteForm.imageUrl.trim() && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setSiteForm((f) => ({ ...f, imageUrl: '' }))
-                                      }
-                                      className="min-h-8 px-2.5 py-1 rounded-md text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer whitespace-nowrap shrink-0"
-                                    >
-                                      נקה קישור
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1">
-                                שכבת גיל
-                              </label>
-                              <select
-                                value={siteForm.grade}
-                                onChange={(e) =>
-                                  setSiteForm((f) => ({ ...f, grade: e.target.value }))
-                                }
-                                className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                              >
-                                <option value="א'-ב'">א&apos;-ב&apos;</option>
-                                <option value="ג'-ד'">ג&apos;-ד&apos;</option>
-                                <option value="ה'-ו'">ה&apos;-ו&apos;</option>
-                              </select>
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1">
-                                סטטוס מודרציה
-                              </label>
-                              <select
-                                value={siteForm.status}
-                                onChange={(e) =>
-                                  setSiteForm((f) => ({ ...f, status: e.target.value }))
-                                }
-                                className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-bold"
-                              >
-                                <option value="מאושר">מאושר</option>
-                                <option value="ממתין">ממתין</option>
-                                <option value="נדחה">נדחה</option>
-                              </select>
-                            </div>
-
-                            <div className="sm:col-span-2">
-                              <span className="block text-xs font-bold text-slate-700 mb-1.5">
-                                תוויות האתר (בחרו לפחות אחת) *
-                              </span>
-                              <div className="flex flex-wrap gap-2">
-                                {SITE_TAGS.map((tag) => {
-                                  const active = siteForm.tags.includes(tag);
-                                  return (
-                                    <button
-                                      key={tag}
-                                      type="button"
-                                      aria-pressed={active}
-                                      onClick={() => toggleFormTag(tag)}
-                                      className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 text-xs font-extrabold transition-colors cursor-pointer ${
-                                        active
-                                          ? 'border-slate-950 bg-lime-400 text-slate-950'
-                                          : 'border-slate-300 bg-white text-slate-700 hover:border-slate-950'
-                                      }`}
-                                    >
-                                      {active && (
-                                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                      )}
-                                      <span>{tag}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            <div className="sm:col-span-2">
-                              <label className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-xs sm:text-sm font-bold text-slate-900 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={siteForm.isFeatured}
-                                  onChange={(e) =>
-                                    setSiteForm((f) => ({ ...f, isFeatured: e.target.checked }))
-                                  }
-                                  className="w-4 h-4 accent-amber-500 rounded"
-                                />
-                                <Star className="w-4 h-4 text-amber-500 fill-amber-500 shrink-0" aria-hidden="true" />
-                                <span>פרסם כאתר נבחר (יוצג בדף הראשי ובמדור נבחרים)</span>
-                              </label>
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              כמה מילים מאת היוצר (מוקרן במסך ההקדמה)
-                            </label>
-                            <textarea
-                              rows={2}
-                              maxLength={1000}
-                              value={siteForm.creatorNote}
-                              onChange={(e) =>
-                                setSiteForm((f) => ({ ...f, creatorNote: e.target.value }))
-                              }
-                              placeholder="מה חקרנו ובנינו באתר..."
-                              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              תיאור קצר של האתר
-                            </label>
-                            <textarea
-                              rows={2}
-                              maxLength={1500}
-                              value={siteForm.description}
-                              onChange={(e) =>
-                                setSiteForm((f) => ({ ...f, description: e.target.value }))
-                              }
-                              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                            />
-                          </div>
-
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setShowSiteForm(false)}
-                              className="min-h-10 px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                            >
-                              ביטול
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={isWorking}
-                              className="min-h-10 px-5 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-sm font-extrabold hover:bg-lime-300 cursor-pointer"
-                            >
-                              {editingSite ? 'שמירת עדכון' : 'הוספה לפורטל'}
-                            </button>
-                          </div>
-                        </form>
-                      )}
-
-                      {isLoadingData ? (
-                        <div className="py-10 text-center text-sm text-slate-500">
-                          טוען אתרים מ-Firestore...
-                        </div>
-                      ) : filteredAdminSites.length === 0 ? (
-                        <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-sm text-slate-500">
-                          {adminSites.length === 0
-                            ? 'אין עדיין אתרים במסד הנתונים. לחצו על "הוספת אתר חדש" או "ייבוא CSV".'
-                            : 'אין אתרים התואמים לסינון שנבחר.'}
-                        </div>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {filteredAdminSites.map((s) => {
-                            const hasSavedImage = Boolean(s.imageUrl.trim());
-                            const isPreviewBusy = previewActionSiteId === s.id;
-                            const isSiteExpanded = expandedSiteId === s.id;
-                            return (
-                              <div
-                                key={s.id}
-                                className={`p-3.5 rounded-xl border transition-colors ${
-                                  isSiteExpanded
-                                    ? 'border-slate-950 bg-slate-50/70 shadow-xs'
-                                    : 'border-slate-200 bg-white hover:border-slate-400'
+                                onClick={() => void handleToggleAdminPromptStatus(selectedPrompt)}
+                                className={`min-h-7 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                                  selectedPrompt.productionStatus === 'הופק'
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                    : 'bg-amber-50 border-amber-300 text-amber-900'
                                 }`}
                               >
-                                {/* תצוגת מידע בלבד כברירת מחדל */}
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                                    <div className="w-24 aspect-video rounded-lg overflow-hidden border border-slate-950 bg-slate-900 shrink-0">
-                                      <SitePreviewMedia
-                                        title={s.title}
-                                        creatorsText={s.creators.join(', ')}
-                                        grade={s.grade}
-                                        primaryTag={s.tags[0] || s.category}
-                                        siteUrl={s.siteUrl}
-                                        imageUrl={s.imageUrl}
-                                        variant="compact"
-                                      />
-                                    </div>
-                                    <div className="min-w-0 space-y-1 flex-1">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-display font-bold text-slate-950">
-                                          {s.title}
-                                        </span>
-                                        <span
-                                          className={`text-xs font-extrabold px-2 py-0.5 rounded ${
-                                            s.status === 'מאושר'
-                                              ? 'bg-emerald-100 text-emerald-900'
-                                              : s.status === 'נדחה'
-                                                ? 'bg-rose-100 text-rose-900'
-                                                : 'bg-amber-100 text-amber-900'
-                                          }`}
-                                        >
-                                          סטטוס: {s.status}
-                                        </span>
-                                        {s.isFeatured && (
-                                          <span className="inline-flex items-center gap-1 text-xs font-extrabold px-2 py-0.5 rounded bg-amber-300 text-slate-950">
-                                            <Star className="w-3 h-3 fill-slate-950" aria-hidden="true" />
-                                            <span>נבחר</span>
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="text-xs text-slate-600">
-                                        יוצרים: {s.creators.join(', ')} · שכבת {s.grade} · תוויות:{' '}
-                                        {(s.tags.length > 0 ? s.tags : [s.category]).join(', ')}
-                                      </div>
-                                      <div
-                                        dir="ltr"
-                                        className="text-xs font-mono text-slate-500 truncate max-w-md"
-                                      >
-                                        {s.siteUrl}
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <button
-                                    type="button"
-                                    aria-expanded={isSiteExpanded}
-                                    onClick={() =>
-                                      setExpandedSiteId(isSiteExpanded ? null : s.id)
-                                    }
-                                    className={`min-h-9 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                                      isSiteExpanded
-                                        ? 'border-slate-950 bg-slate-950 text-lime-300'
-                                        : 'border-slate-300 bg-slate-50 text-slate-900 hover:border-slate-950 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    <span>{isSiteExpanded ? 'סגור פרטים' : 'פרטים ופעולות'}</span>
-                                    {isSiteExpanded ? (
-                                      <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                    ) : (
-                                      <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                    )}
-                                  </button>
-                                </div>
-
-                                {/* מגירת פרטים ופעולות — נפתחת לפי בקשה */}
-                                {isSiteExpanded && (
-                                  <div className="mt-3 pt-3 border-t border-slate-200 space-y-3">
-                                    <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 space-y-1.5">
-                                      <div>
-                                        <span className="font-bold text-slate-900">תיאור האתר: </span>
-                                        <span>{s.description}</span>
-                                      </div>
-                                      {s.creatorNote && (
-                                        <div>
-                                          <span className="font-bold text-slate-900">כמה מילים מאת היוצר: </span>
-                                          <span>{s.creatorNote}</span>
-                                        </div>
-                                      )}
-                                      <div
-                                        className={`font-bold ${
-                                          hasSavedImage ? 'text-emerald-700' : 'text-indigo-700'
-                                        }`}
-                                      >
-                                        תמונת שער:{' '}
-                                        {hasSavedImage
-                                          ? 'שמורה בענן'
-                                          : 'תצוגת נושא אוטומטית (ללא תמונה שמורה)'}
-                                      </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <a
-                                          href={s.siteUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:bg-slate-100 whitespace-nowrap shrink-0"
-                                        >
-                                          <span>בדיקת האתר</span>
-                                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                        </a>
-
-                                        {s.status !== 'מאושר' && (
-                                          <button
-                                            type="button"
-                                            onClick={() => requestChangeSiteStatus(s, 'מאושר')}
-                                            className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-md bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700 cursor-pointer whitespace-nowrap shrink-0"
-                                          >
-                                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                            <span>אשר לפרסום</span>
-                                          </button>
-                                        )}
-
-                                        {s.status === 'מאושר' ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => requestChangeSiteStatus(s, 'ממתין')}
-                                            className="min-h-8 px-2.5 py-1 rounded-md border border-amber-400 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100 cursor-pointer whitespace-nowrap shrink-0"
-                                          >
-                                            העבר להמתנה
-                                          </button>
-                                        ) : (
-                                          s.status !== 'נדחה' && (
-                                            <button
-                                              type="button"
-                                              onClick={() => requestChangeSiteStatus(s, 'נדחה')}
-                                              className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-300 bg-rose-50 text-rose-800 text-xs font-bold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
-                                            >
-                                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                                              <span>דחה</span>
-                                            </button>
-                                          )
-                                        )}
-                                      </div>
-
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        {!hasSavedImage && (
-                                          <button
-                                            type="button"
-                                            disabled={isWorking || isPreviewBusy}
-                                            onClick={() => handleQuickGenerateAndSaveSitePreview(s)}
-                                            className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-300 bg-indigo-50 text-indigo-950 text-xs font-bold hover:bg-indigo-100 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-                                          >
-                                            <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                                            <span>{isPreviewBusy ? 'שומר תמונה...' : 'צור ושמור תמונה'}</span>
-                                          </button>
-                                        )}
-
-                                        <button
-                                          type="button"
-                                          onClick={() => requestToggleFeatured(s)}
-                                          className={`min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                                            s.isFeatured
-                                              ? 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200'
-                                              : 'border-slate-300 bg-white text-slate-700 hover:bg-amber-50'
-                                          }`}
-                                        >
-                                          <Star
-                                            className={`w-3.5 h-3.5 ${s.isFeatured ? 'fill-amber-500 text-amber-600' : ''}`}
-                                            aria-hidden="true"
-                                          />
-                                          <span>{s.isFeatured ? 'הסר מנבחרים' : 'נבחר'}</span>
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenEditSite(s)}
-                                          aria-label={`עריכת ${s.title}`}
-                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
-                                        >
-                                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                          <span>עריכה</span>
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() => requestDeleteSite(s)}
-                                          aria-label={`מחיקת ${s.title}`}
-                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                          <span>מחיקה</span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* שלב 1: תוכן טאב ניהול והוספת פרומפטים והפקת אתר */}
-                  {activeTab === 'prompts' && (
-                    <div className="space-y-4">
-                      {/* פס הנחיה דו-שלבי + קפיצה לשלב 2 */}
-                      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 rounded-xl border border-indigo-300 bg-indigo-50/75 text-indigo-950 text-xs sm:text-sm">
-                        <div className="flex items-start gap-2 min-w-0 flex-1">
-                          <Sparkles className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" aria-hidden="true" />
-                          <div className="space-y-0.5">
-                            <div>
-                              <strong>שלב 1 · ניהול והוספת פרומפטים והפקת אתר:</strong> הוסיפו פרומפט חדש או בחרו פרומפט תלמיד, הפיקו ממנו אתר והדביקו קישור, ולאחר מכן לחצו <strong>&quot;העבר לשלב 2 (אישור אתר)&quot;</strong>.
+                                סטטוס: {selectedPrompt.productionStatus} (לחץ להחלפה)
+                              </button>
                             </div>
+
                             {isSuperAdmin && (
-                              <div className="text-xs text-indigo-900/90">
-                                סופר אדמין פעיל (<span dir="ltr" className="font-mono font-bold">{SUPER_ADMIN_EMAIL}</span>) — פתיחה ישירה של <strong>Gemini Canvas</strong> להפקת הקוד.
+                              <a
+                                href={GEMINI_CANVAS_SUPER_ADMIN_URL}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => void handleLaunchGeminiCanvas(selectedPrompt)}
+                                className="w-full min-h-10 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-indigo-700 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-black cursor-pointer"
+                              >
+                                <Sparkles className="w-4 h-4" aria-hidden="true" />
+                                <span>
+                                  {canvasLaunchedPromptId === selectedPrompt.id
+                                    ? 'הועתק ונפתח ב-Gemini Canvas!'
+                                    : 'פתח ב-Gemini Canvas והעתק פרומפט'}
+                                </span>
+                                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                              </a>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="url"
+                                dir="ltr"
+                                aria-label="קישור לתוצר שהופק"
+                                value={
+                                  promptUrlDrafts[selectedPrompt.id] ??
+                                  selectedPrompt.createdSiteUrl ??
+                                  ''
+                                }
+                                onChange={(e) =>
+                                  setPromptUrlDrafts((prev) => ({
+                                    ...prev,
+                                    [selectedPrompt.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="https://gemini.google.com/share/... או Google Sites"
+                                className="flex-1 min-w-[180px] min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs focus:border-slate-950 outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={isWorking}
+                                onClick={() => void handleSaveAdminPromptSiteUrl(selectedPrompt)}
+                                className="min-h-9 px-3.5 py-1.5 rounded-lg border border-slate-950 bg-slate-950 text-white text-xs font-bold hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                              >
+                                שמור קישור
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* צעד ג׳: העברה לשלב 2 */}
+                          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5">
+                            <span className="block text-xs font-black text-indigo-950">
+                              3. העברה לתור אישור אתרים (שלב 2)
+                            </span>
+                            {selectedPromptLinkedSite ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="text-xs text-indigo-950">
+                                  כבר הועבר לשלב 2 כ-
+                                  <strong>&quot;{selectedPromptLinkedSite.title}&quot;</strong>{' '}
+                                  (סטטוס: <strong>{selectedPromptLinkedSite.status}</strong>).
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveNode(
+                                      selectedPromptLinkedSite.status === 'מאושר'
+                                        ? 'sites:approved'
+                                        : selectedPromptLinkedSite.status === 'נדחה'
+                                          ? 'sites:rejected'
+                                          : 'sites:pending'
+                                    );
+                                    setSelectedSiteId(selectedPromptLinkedSite.id);
+                                  }}
+                                  className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-950 text-lime-300 text-xs font-bold cursor-pointer whitespace-nowrap"
+                                >
+                                  <span>עבור לטיפול באתר בשלב 2</span>
+                                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs text-indigo-900">
+                                  פתחו את חלון האישור כדי להפוך פרומפט זה לכרטיסיית אתר ממתינה בשלב 2.
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => openPendingCanvasSiteModal(selectedPrompt)}
+                                  className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border-2 border-slate-950 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>העבר לאישור בשלב 2</span>
+                                </button>
                               </div>
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {counts.pending > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveTab('sites');
-                                setStatusFilter('ממתין');
-                              }}
-                              className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-amber-500 bg-amber-300 text-slate-950 text-xs font-extrabold hover:bg-amber-200 cursor-pointer whitespace-nowrap tabular-nums"
-                            >
-                              <span>עבור לשלב 2 ({counts.pending} ממתינים)</span>
-                              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          )}
-                          <GuideInfoButton
-                            sectionId="admin-prompts-canvas"
-                            onOpenGuide={onOpenGuide}
-                            label="הסבר על שלב 1: ניהול פרומפטים ו-Gemini Canvas"
-                          />
-                        </div>
+                      )
+                    ) : !selectedSite ? (
+                      <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 p-8">
+                        <Layers className="w-10 h-10 text-slate-300 mb-2" />
+                        <p className="text-sm font-bold text-slate-700">
+                          בחרו אתר מהרשימה לבדיקה, אישור או עריכת כרטיסייה
+                        </p>
                       </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
-                          {(
-                            [
-                              { id: 'הכל', label: `הכל (${promptCounts.all})` },
-                              { id: 'ממתין', label: `ממתין להפקה (${promptCounts.waiting})` },
-                              { id: 'הופק', label: `הופק לאתר (${promptCounts.produced})` },
-                            ] as const
-                          ).map((tab) => (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => setPromptStatusFilter(tab.id)}
-                              className={`px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
-                                promptStatusFilter === tab.id
-                                  ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'
-                              }`}
-                            >
-                              {tab.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="relative w-full sm:w-72">
-                          <Search
-                            className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none"
-                            aria-hidden="true"
-                          />
-                          <input
-                            type="search"
-                            value={promptSearch}
-                            onChange={(e) => setPromptSearch(e.target.value)}
-                            placeholder="חיפוש לפי תלמיד, כיתה, יצירה או מייל..."
-                            aria-label="חיפוש בפרומטי התלמידים"
-                            className="w-full min-h-9 ps-9 pe-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:border-slate-950"
-                          />
-                        </div>
-                      </div>
-
-                      {isLoadingData ? (
-                        <div className="py-10 text-center text-sm text-slate-500">
-                          טוען פרומטים מ-Firestore...
-                        </div>
-                      ) : filteredAdminPrompts.length === 0 ? (
-                        <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-sm text-slate-600 space-y-3">
-                          <p>
-                            {adminPrompts.length === 0
-                              ? 'עדיין לא נשמרו פרומטים במאגר. אפשר להוסיף פרומפט חדש כאן או ליצור דרך מחולל קסם.'
-                              : 'לא נמצאו פרומטים התואמים לחיפוש או לסינון שנבחר.'}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={handleOpenCreateAdminPrompt}
-                            className="min-h-9 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg border-2 border-slate-950 bg-pink-300 text-slate-950 text-xs font-extrabold hover:bg-pink-200 cursor-pointer"
-                          >
-                            <Plus className="w-4 h-4" aria-hidden="true" />
-                            <span>הוספת פרומפט חדש</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {/* סרגל בחירה מרובה ומחיקה */}
-                          <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
-                            <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer select-none min-h-8">
-                              <input
-                                type="checkbox"
-                                checked={allFilteredPromptsSelected}
-                                onChange={toggleSelectAllFilteredPrompts}
-                                className="w-4 h-4 accent-slate-950 rounded cursor-pointer"
-                              />
-                              <span className="tabular-nums">
-                                {allFilteredPromptsSelected
-                                  ? `בטל סימון של כל המוצגים (${filteredAdminPrompts.length})`
-                                  : `סמן הכל בתצוגה (${filteredAdminPrompts.length})`}
-                              </span>
-                            </label>
-
-                            <div className="flex flex-wrap items-center gap-2">
-                              {selectedPromptIds.length > 0 ? (
-                                <>
-                                  <span className="text-xs font-extrabold text-rose-800 tabular-nums">
-                                    נבחרו {selectedPromptIds.length} למחיקה
-                                  </span>
-                                  <button
-                                    type="button"
-                                    disabled={isWorking}
-                                    onClick={() => setSelectedPromptIds([])}
-                                    className="min-h-8 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap"
-                                  >
-                                    נקה בחירה
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isWorking}
-                                    onClick={requestDeleteSelectedPrompts}
-                                    className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-rose-700 bg-rose-600 text-white text-xs font-extrabold hover:bg-rose-700 cursor-pointer whitespace-nowrap tabular-nums"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>מחק מסומנים ({selectedPromptIds.length})</span>
-                                  </button>
-                                </>
-                              ) : (
-                                <span className="text-xs text-slate-500">
-                                  סמנו תיבות כדי למחוק כמה פרומטים יחד
+                    ) : (
+                      <div className="space-y-4">
+                        {/* כותרת האתר הנבחר */}
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="font-display text-lg font-black text-slate-950">
+                                  {selectedSite.title}
+                                </h3>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                                    selectedSite.status === 'מאושר'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : selectedSite.status === 'ממתין'
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {selectedSite.status}
                                 </span>
+                                {selectedSite.isFeatured && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[11px] font-bold">
+                                    <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                    נבחר בדף הראשי
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600 mt-1">
+                                יוצרים: <strong>{selectedSite.creators.join(', ')}</strong> ·
+                                שכבה: <strong>{selectedSite.grade}</strong> · תוויות:{' '}
+                                <strong>{selectedSite.tags.join(', ')}</strong>
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* צעד א׳: בדיקה ותמונת שער */}
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                          <span className="block text-xs font-black text-slate-900">
+                            1. בדיקת האתר ותמונת הכרטיסייה
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
+                            <div className="sm:col-span-5 aspect-video rounded-lg overflow-hidden border border-slate-300 bg-slate-900">
+                              <SitePreviewMedia
+                                title={selectedSite.title}
+                                creatorsText={selectedSite.creators.join(', ')}
+                                grade={selectedSite.grade}
+                                primaryTag={selectedSite.tags[0] || selectedSite.category}
+                                siteUrl={selectedSite.siteUrl}
+                                imageUrl={selectedSite.imageUrl}
+                                variant="admin-preview"
+                              />
+                            </div>
+                            <div className="sm:col-span-7 space-y-2.5">
+                              <p className="text-xs text-slate-600 line-clamp-2">
+                                {selectedSite.description}
+                              </p>
+
+                              {selectedSiteUrlCheck?.isOrgScopedUrl && (
+                                <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                  כתובת ארגונית — בדקו שהאתר פורסם לציבור (&quot;כל אחד&quot;).
+                                </p>
                               )}
-                            </div>
-                          </div>
 
-                          {filteredAdminPrompts.map((prompt) => {
-                            const isExpanded = expandedPromptId === prompt.id;
-                            const isSelected = selectedPromptIdSet.has(prompt.id);
-                            const urlDraft =
-                              promptUrlDrafts[prompt.id] ?? prompt.createdSiteUrl ?? '';
-                            const normalizedSavedUrl = normalizeHttpUrl(
-                              prompt.createdSiteUrl || ''
-                            ).toLowerCase();
-                            const linkedSite = normalizedSavedUrl
-                              ? siteByUrlMap.get(normalizedSavedUrl)
-                              : undefined;
-                            const createdLabel = formatPromptDateTime(prompt.createdAt);
-                            const updatedLabel = formatPromptDateTime(
-                              prompt.updatedAt || prompt.createdAt
-                            );
-                            const trackLabel = getCreationTrackConfig(
-                              prompt.creationType ?? prompt.wizardState?.creationType
-                            ).shortLabel;
-                            return (
-                              <div
-                                key={prompt.id}
-                                className={`p-3.5 sm:p-4 rounded-xl border transition-colors ${
-                                  isSelected
-                                    ? 'border-rose-400 bg-rose-50/40'
-                                    : isExpanded
-                                      ? 'border-slate-950 bg-slate-50/70 shadow-xs'
-                                      : 'border-slate-200 bg-white hover:border-slate-400'
-                                }`}
-                              >
-                                {/* תצוגת מידע בלבד כברירת מחדל */}
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
-                                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                    <label
-                                      className="min-w-8 min-h-8 -ms-1 flex items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer shrink-0"
-                                      title={`סימון "${prompt.promptName}" למחיקה`}
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={isSelected}
-                                        onChange={() => toggleSelectPrompt(prompt.id)}
-                                        aria-label={`סימון הפרומפט ${prompt.promptName} למחיקה`}
-                                        className="w-4 h-4 accent-rose-600 rounded cursor-pointer"
-                                      />
-                                    </label>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <a
+                                  href={selectedSite.siteUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-950 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black whitespace-nowrap"
+                                >
+                                  <span>בדיקת האתר</span>
+                                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                                </a>
 
-                                    <div className="flex-1 min-w-0 space-y-1">
-                                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                                        <span className="font-display text-sm sm:text-base font-extrabold text-slate-950 truncate max-w-full">
-                                          {prompt.promptName}
-                                        </span>
-                                        <span
-                                          className={`text-xs font-extrabold px-2 py-0.5 rounded whitespace-nowrap shrink-0 ${
-                                            prompt.productionStatus === 'הופק'
-                                              ? 'bg-emerald-100 text-emerald-900'
-                                              : 'bg-amber-100 text-amber-900'
-                                          }`}
-                                        >
-                                          הפקה: {prompt.productionStatus}
-                                        </span>
-                                        {linkedSite && (
-                                          <span
-                                            className={`text-xs font-extrabold px-2 py-0.5 rounded whitespace-nowrap shrink-0 ${
-                                              linkedSite.status === 'מאושר'
-                                                ? 'bg-cyan-100 text-cyan-950'
-                                                : linkedSite.status === 'נדחה'
-                                                  ? 'bg-rose-100 text-rose-900'
-                                                  : 'bg-indigo-100 text-indigo-950'
-                                            }`}
-                                          >
-                                            שלב 2: {linkedSite.status}
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                        <span>
-                                          סוג: <strong className="text-indigo-900">{trackLabel}</strong>
-                                        </span>
-                                        <span aria-hidden="true">·</span>
-                                        <span>
-                                          יוצר: <strong className="text-slate-900">{prompt.creatorFirstName}</strong>
-                                        </span>
-                                        <span aria-hidden="true">·</span>
-                                        <span>כיתה: {prompt.className}</span>
-                                        {prompt.gameName.trim() !== prompt.promptName.trim() && (
-                                          <>
-                                            <span aria-hidden="true">·</span>
-                                            <span>תוצר: {prompt.gameName}</span>
-                                          </>
-                                        )}
-                                        {prompt.createdSiteUrl && (
-                                          <>
-                                            <span aria-hidden="true">·</span>
-                                            <span className="font-bold text-cyan-800">כולל קישור לתוצר</span>
-                                          </>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <button
-                                    type="button"
-                                    aria-expanded={isExpanded}
-                                    onClick={() =>
-                                      setExpandedPromptId(isExpanded ? null : prompt.id)
-                                    }
-                                    className={`min-h-9 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                                      isExpanded
-                                        ? 'border-slate-950 bg-slate-950 text-pink-300'
-                                        : 'border-slate-300 bg-slate-50 text-slate-900 hover:border-slate-950 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    <span>{isExpanded ? 'סגור פרטים' : 'פרטים ופעולות'}</span>
-                                    {isExpanded ? (
-                                      <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                    ) : (
-                                      <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                    )}
-                                  </button>
-                                </div>
-
-                                {/* מגירת פרטים ופעולות — נפתחת לפי בקשה */}
-                                {isExpanded && (
-                                  <div className="mt-3 pt-3 border-t border-slate-200 space-y-3">
-                                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                                      <span>נוצר: {createdLabel}</span>
-                                      <span>עודכן: {updatedLabel}</span>
-                                      {prompt.ownerEmail && (
-                                        <span dir="ltr" className="font-mono text-slate-500">
-                                          {prompt.ownerEmail}
-                                        </span>
-                                      )}
-                                      {prompt.isManualEdited && (
-                                        <span className="font-bold text-cyan-800">נערך ידנית</span>
-                                      )}
-                                    </div>
-
-                                    <pre
-                                      dir="rtl"
-                                      className="p-3 rounded-lg bg-slate-950 text-slate-100 text-xs whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto"
-                                    >
-                                      {prompt.promptText}
-                                    </pre>
-
-                                    {/* שלב 1א + 1ב: הפקה וקישור לשלב 2 */}
-                                    <div className="flex flex-col lg:flex-row lg:items-center gap-2 pt-2 border-t border-slate-200">
-                                      <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-1.5 min-w-0">
-                                        {isSuperAdmin && (
-                                          <a
-                                            href={GEMINI_CANVAS_SUPER_ADMIN_URL}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            onClick={() => void handleLaunchGeminiCanvas(prompt)}
-                                            aria-label={`העתקת הפרומפט ופתיחה ב-Gemini Canvas עבור ${prompt.promptName}`}
-                                            className="min-h-8 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border border-indigo-950 bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700 cursor-pointer whitespace-nowrap shrink-0"
-                                          >
-                                            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                                            <span>
-                                              {canvasLaunchedPromptId === prompt.id
-                                                ? 'הועתק ונפתח ב-Canvas'
-                                                : '1א. הפקה ב-Canvas'}
-                                            </span>
-                                          </a>
-                                        )}
-
-                                        <input
-                                          id={`admin-prompt-url-${prompt.id}`}
-                                          type="url"
-                                          dir="ltr"
-                                          maxLength={500}
-                                          value={urlDraft}
-                                          onChange={(e) =>
-                                            setPromptUrlDrafts((prev) => ({
-                                              ...prev,
-                                              [prompt.id]: e.target.value,
-                                            }))
-                                          }
-                                          aria-label={`קישור לאתר שנוצר עבור ${prompt.promptName}`}
-                                          placeholder="הדביקו קישור לתוצר (https://gemini.google.com/share/... או sites.google.com)"
-                                          className="flex-1 min-w-0 min-h-8 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-mono focus:outline-none focus:border-slate-950"
-                                        />
-
-                                        <div className="flex items-center gap-1.5 shrink-0">
-                                          <button
-                                            type="button"
-                                            disabled={isWorking}
-                                            onClick={() => handleSaveAdminPromptSiteUrl(prompt)}
-                                            className="min-h-8 px-2.5 py-1 rounded-md border border-slate-950 bg-lime-400 text-slate-950 text-xs font-extrabold hover:bg-lime-300 cursor-pointer whitespace-nowrap"
-                                          >
-                                            שמור קישור
-                                          </button>
-
-                                          {prompt.createdSiteUrl && (
-                                            <a
-                                              href={prompt.createdSiteUrl}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-cyan-500 bg-cyan-50 text-cyan-900 text-xs font-bold hover:bg-cyan-100 whitespace-nowrap"
-                                            >
-                                              <span>פתח תוצר</span>
-                                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                            </a>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        {linkedSite ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setActiveTab('sites');
-                                              setStatusFilter('הכל');
-                                              setSiteSearch(linkedSite.title);
-                                              setExpandedSiteId(linkedSite.id);
-                                            }}
-                                            className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-md border border-emerald-700 bg-emerald-50 text-emerald-950 text-xs font-extrabold hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-                                          >
-                                            <span>צפה בשלב 2 ({linkedSite.status})</span>
-                                            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                                          </button>
-                                        ) : (
-                                          <button
-                                            type="button"
-                                            disabled={isWorking}
-                                            onClick={() => openPendingCanvasSiteModal(prompt)}
-                                            aria-label={`העברת ${prompt.promptName} לשלב 2 לאישור האתר`}
-                                            className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-md border border-slate-950 bg-amber-300 text-slate-950 text-xs font-extrabold hover:bg-amber-200 cursor-pointer whitespace-nowrap"
-                                          >
-                                            <span>1ב. העבר לשלב 2 (אישור אתר)</span>
-                                            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    {/* פעולות ניהול ועריכה */}
-                                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenEditAdminPrompt(prompt)}
-                                          aria-label={`עריכת פרומפט ופרטים מזהים של ${prompt.promptName}`}
-                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-950 bg-cyan-200 text-slate-950 text-xs font-extrabold hover:bg-cyan-100 cursor-pointer whitespace-nowrap shrink-0"
-                                        >
-                                          <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                          <span>עריכת פרומפט</span>
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() => handleCopyAdminPrompt(prompt)}
-                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
-                                        >
-                                          {copiedPromptId === prompt.id ? (
-                                            <>
-                                              <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                                              <span>הועתק</span>
-                                            </>
-                                          ) : (
-                                            <>
-                                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                                              <span>העתק</span>
-                                            </>
-                                          )}
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDownloadAdminPrompt(prompt)}
-                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
-                                        >
-                                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                                          <span>TXT</span>
-                                        </button>
-                                      </div>
-
-                                      <div className="flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          disabled={isWorking}
-                                          onClick={() => handleToggleAdminPromptStatus(prompt)}
-                                          className={`min-h-8 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                                            prompt.productionStatus === 'הופק'
-                                              ? 'border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                          }`}
-                                        >
-                                          {prompt.productionStatus === 'הופק'
-                                            ? 'סמן כממתין להפקה'
-                                            : 'סמן כהופק'}
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          disabled={isWorking}
-                                          onClick={() => requestDeleteAdminPrompt(prompt)}
-                                          className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                          <span>מחיקה</span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* תוכן טאב רשימת מורשים לעריכה */}
-                  {activeTab === 'editors' && (
-                    <div className="space-y-5">
-                      {isSuperAdmin ? (
-                        <form
-                          onSubmit={requestAddEditor}
-                          className="p-4 sm:p-5 rounded-xl border-2 border-slate-950 bg-slate-50 space-y-3"
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <h3 className="font-display text-base font-extrabold text-slate-950">
-                                הוספת מורשה עריכה חדש (סופר אדמין בלבד)
-                              </h3>
-                              <GuideInfoButton
-                                sectionId="admin-editors"
-                                onOpenGuide={onOpenGuide}
-                                label="הסבר על ניהול מורשי עריכה"
-                              />
-                            </div>
-                            <p className="text-xs text-slate-600">
-                              הוספת כתובת Google ארגונית (<span className="font-mono">@edu-haifa.org.il</span>) תעניק לה הרשאת בדיקה, אישור ועריכה של אתרי תלמידים ב-Firestore.
-                            </p>
-                          </div>
-
-                          <div className="flex flex-col sm:flex-row gap-2.5">
-                            <input
-                              type="email"
-                              dir="ltr"
-                              required
-                              value={newEditorEmail}
-                              onChange={(e) => setNewEditorEmail(e.target.value)}
-                              placeholder="teacher-or-student@edu-haifa.org.il"
-                              className="flex-1 min-h-10 px-3 py-2 rounded-lg border-2 border-slate-300 bg-white text-sm font-mono focus:outline-none focus:border-slate-950"
-                            />
-                            <button
-                              type="submit"
-                              disabled={isWorking}
-                              className="min-h-10 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border-2 border-slate-950 bg-cyan-400 text-slate-950 text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-cyan-300 shrink-0 cursor-pointer"
-                            >
-                              <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                              <span>הוספה למורשים</span>
-                            </button>
-                          </div>
-                        </form>
-                      ) : (
-                        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                          רק מנהל הפורטל הראשי רשאי להוסיף או להסיר משתמשים מרשימת המורשים לעריכה.
-                        </div>
-                      )}
-
-                      <div className="space-y-2.5">
-                        {editors.map((editor) => {
-                          const isOwner = isSuperAdminEmail(editor.email);
-                          return (
-                            <div
-                              key={editor.email}
-                              className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white"
-                            >
-                              <div className="flex flex-wrap items-center gap-2.5">
-                                <span className="font-mono text-sm font-bold text-slate-900">
-                                  {editor.email}
-                                </span>
-                                {isOwner ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-amber-300 text-slate-950 text-xs font-extrabold">
-                                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>סופר אדמין (קבוע)</span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-cyan-100 text-cyan-950 text-xs font-bold">
-                                    <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>מורשה עריכה</span>
-                                  </span>
-                                )}
-                              </div>
-
-                              {isSuperAdmin && !isOwner && (
+                                <input
+                                  ref={inspectorImageInputRef}
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) =>
+                                    void handleInspectorComputerImageUpload(e, selectedSite)
+                                  }
+                                  className="sr-only"
+                                />
                                 <button
                                   type="button"
-                                  onClick={() => requestRemoveEditor(editor)}
-                                  className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold hover:bg-rose-100 cursor-pointer"
+                                  disabled={previewActionSiteId === selectedSite.id}
+                                  onClick={() => inspectorImageInputRef.current?.click()}
+                                  className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-300 bg-white hover:border-slate-950 text-slate-800 text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>הסרה</span>
+                                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {previewActionSiteId === selectedSite.id
+                                      ? 'מעלה...'
+                                      : 'העלאת תמונה מהמחשב'}
+                                  </span>
                                 </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
 
-                  {/* תוכן טאב הגדרות פריסה ל-GitHub */}
-                  {activeTab === 'deploy' && (
-                    <div className="space-y-5">
-                      <div className="p-5 rounded-xl border border-slate-200 bg-white space-y-4">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="space-y-1">
-                            <h3 className="font-display text-base font-extrabold text-slate-950">
-                              העתקת JSON ל-GitHub Secret (<span className="font-mono" dir="ltr">FIREBASE_APPLET_CONFIG</span>)
-                            </h3>
-                            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                              כדי שגרסת האתר ב-<span className="font-mono font-semibold" dir="ltr">senesh-sites</span> תתחבר למסד הנתונים Firestore ולהתחברות Google, הדביקו אובייקט זה תחת <span className="font-mono" dir="ltr">Settings → Secrets and variables → Actions</span>.
-                            </p>
+                                <button
+                                  type="button"
+                                  disabled={previewActionSiteId === selectedSite.id}
+                                  onClick={() =>
+                                    void handleQuickGenerateAndSaveSitePreview(selectedSite)
+                                  }
+                                  className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>שמור עטיפת נושא לענן</span>
+                                </button>
+                              </div>
+                            </div>
                           </div>
-
-                          {firebaseSecretJson && (
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => setShowSecretJson((prev) => !prev)}
-                                className="min-h-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold hover:border-slate-950 whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                {showSecretJson ? (
-                                  <>
-                                    <EyeOff className="w-4 h-4" aria-hidden="true" />
-                                    <span>הסתרת ערכים</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Eye className="w-4 h-4" aria-hidden="true" />
-                                    <span>הצגת ערכים</span>
-                                  </>
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={handleCopyFirebaseSecret}
-                                className="min-h-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-lime-300 whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                {copiedSecret ? (
-                                  <>
-                                    <Check className="w-4 h-4" aria-hidden="true" />
-                                    <span>הועתק ללוח</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-4 h-4" aria-hidden="true" />
-                                    <span>העתקת JSON ל-GitHub</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          )}
                         </div>
 
-                        {firebaseSecretJson ? (
-                          <div className="space-y-2">
-                            <pre
-                              dir="ltr"
-                              className="p-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed select-all"
+                        {/* צעד ב׳: החלטת אישור ונראות */}
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+                          <span className="block text-xs font-black text-slate-900">
+                            2. החלטת אישור ונראות בפורטל
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {selectedSite.status !== 'מאושר' && (
+                              <button
+                                type="button"
+                                disabled={isWorking}
+                                onClick={() => requestChangeSiteStatus(selectedSite, 'מאושר')}
+                                className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                                <span>אשר לפרסום בפורטל</span>
+                              </button>
+                            )}
+                            {selectedSite.status !== 'ממתין' && (
+                              <button
+                                type="button"
+                                disabled={isWorking}
+                                onClick={() => requestChangeSiteStatus(selectedSite, 'ממתין')}
+                                className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                <span>העבר להמתנה</span>
+                              </button>
+                            )}
+                            {selectedSite.status !== 'נדחה' && (
+                              <button
+                                type="button"
+                                disabled={isWorking}
+                                onClick={() => requestChangeSiteStatus(selectedSite, 'נדחה')}
+                                className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>דחה / הסתר</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={isWorking}
+                              onClick={() => requestToggleFeatured(selectedSite)}
+                              className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer whitespace-nowrap ${
+                                selectedSite.isFeatured
+                                  ? 'bg-amber-400 border-slate-950 text-slate-950'
+                                  : 'bg-white border-slate-300 text-slate-800 hover:border-slate-950'
+                              }`}
                             >
-                              {showSecretJson ? firebaseSecretJson : maskedFirebaseSecretJson}
-                            </pre>
-                            <p className="text-xs text-slate-500">
-                              כפתור ההעתקה מעתיק תמיד את ה-JSON המלא והתקין, גם כשהתצוגה מוסתרת למניעת צפייה מהצד.
-                            </p>
+                              <Star
+                                className={`w-3.5 h-3.5 ${
+                                  selectedSite.isFeatured ? 'fill-slate-950' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {selectedSite.isFeatured
+                                  ? 'מוצג כאתר נבחר (הסר)'
+                                  : 'סמן כנבחר בדף הראשי'}
+                              </span>
+                            </button>
                           </div>
-                        ) : (
-                          <div className="p-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-950 text-xs sm:text-sm space-y-2">
-                            <div className="font-bold">
-                              תצורת Firebase אינה טעונה בסביבה זו
+                        </div>
+
+                        {/* צעד ג׳: ניהול כרטיסיית פרסום ומשובים */}
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+                          <span className="block text-xs font-black text-slate-900">
+                            3. עריכת כרטיסיית הפרסום, משובים ומחיקה
+                          </span>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onOpenSiteManager?.(selectedSite, 'details')}
+                                className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-950 bg-slate-950 text-white hover:bg-slate-800 text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>עריכת פרטי כרטיסייה ותמונה</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenSiteManager?.(selectedSite, 'feedbacks')}
+                                className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-slate-950 text-slate-800 text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>ניהול משובים</span>
+                              </button>
                             </div>
-                            <p className="leading-relaxed">
-                              פתחו את הפורטל מתוך סביבת הפיתוח ב-AI Studio כדי להעתיק מכאן בלחיצה, או העתיקו מ-Firebase Console תחת <span className="font-mono" dir="ltr">Project Settings → General → Your apps → firebaseConfig</span> והוסיפו את השדה <span className="font-mono" dir="ltr">firestoreDatabaseId</span>.
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => requestDeleteSite(selectedSite)}
+                              className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>מחיקת אתר</span>
+                            </button>
                           </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* כלים: מורשי עריכה */}
+              {activeNode === 'tools:editors' && (
+                <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+                  {isSuperAdmin && (
+                    <form
+                      onSubmit={requestAddEditor}
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3"
+                    >
+                      <label
+                        htmlFor="new-editor-email"
+                        className="block text-xs sm:text-sm font-bold text-slate-900"
+                      >
+                        הוספת כתובת אימייל לרשימת מורשי העריכה
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          id="new-editor-email"
+                          type="email"
+                          dir="ltr"
+                          required
+                          value={newEditorEmail}
+                          onChange={(e) => setNewEditorEmail(e.target.value)}
+                          placeholder="student@edu-haifa.org.il"
+                          className="flex-1 min-w-[220px] min-h-10 px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-sm outline-none focus:border-slate-950"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isWorking}
+                          className="min-h-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap"
+                        >
+                          <UserPlus className="w-4 h-4" aria-hidden="true" />
+                          <span>הוסף מורשה</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="rounded-xl border border-slate-200 divide-y divide-slate-200 overflow-hidden">
+                    {editors.map((ed) => (
+                      <div
+                        key={ed.email}
+                        className="flex items-center justify-between gap-3 px-4 py-3 bg-white"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono text-sm font-bold text-slate-950 truncate" dir="ltr">
+                            {ed.email}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            {ed.role === 'super_admin'
+                              ? 'סופר אדמין (קבוע)'
+                              : 'מורשה עריכה'}
+                          </div>
+                        </div>
+                        {isSuperAdmin && ed.role !== 'super_admin' && (
+                          <button
+                            type="button"
+                            onClick={() => requestRemoveEditor(ed)}
+                            className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>הסר</span>
+                          </button>
                         )}
                       </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-                      <div className="p-5 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
-                        <h4 className="font-display text-sm sm:text-base font-extrabold text-slate-950">
-                          4 שלבים להפעלת האתר ב-GitHub Pages (מאגר <span className="font-mono" dir="ltr">senesh-sites</span>)
-                        </h4>
-                        <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                          <li>
-                            ב-GitHub כנסו ל-<span className="font-mono font-semibold" dir="ltr">Settings → Pages</span> ותחת <span className="font-mono" dir="ltr">Source</span> בחרו <span className="font-semibold">GitHub Actions</span>.
-                          </li>
-                          <li>
-                            כנסו ל-<span className="font-mono font-semibold" dir="ltr">Settings → Secrets and variables → Actions</span>, לחצו על <span className="font-semibold">New repository secret</span>, הזינו שם <span className="font-mono font-semibold" dir="ltr">FIREBASE_APPLET_CONFIG</span> והדביקו את ה-JSON שהועתק למעלה.
-                          </li>
-                          <li>
-                            עברו ללשונית <span className="font-mono font-semibold" dir="ltr">Actions</span>, בחרו ב-<span className="font-mono" dir="ltr">Deploy Portal to GitHub Pages</span> ולחצו על <span className="font-mono" dir="ltr">Run workflow</span> (ענף <span className="font-mono" dir="ltr">main</span>).
-                          </li>
-                          <li>
-                            ב-Firebase Console כנסו ל-<span className="font-mono font-semibold" dir="ltr">Authentication → Settings → Authorized domains</span> והוסיפו את דומיין האתר שלכם ב-GitHub Pages (למשל <span className="font-mono" dir="ltr">zohar-lab.github.io</span>).
-                          </li>
-                        </ol>
+              {/* כלים: CSV ותמונות מרוכז */}
+              {activeNode === 'tools:csv-media' && (
+                <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+                  <input
+                    ref={csvInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={(e) => void handleCsvFileSelected(e)}
+                    className="sr-only"
+                  />
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+                      <div className="flex items-center gap-2 text-sm font-black text-slate-950">
+                        <FileSpreadsheet className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                        <span>ייבוא וגיבוי קובצי CSV</span>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        ניתן לייצא גיבוי מלא של כל האתרים, או לייבא טבלת CSV עם עמודות title ו-siteUrl.
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleExportCsvBackup}
+                          className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-slate-950 text-xs font-bold text-slate-800 cursor-pointer"
+                        >
+                          <Download className="w-4 h-4" aria-hidden="true" />
+                          <span>ייצוא גיבוי CSV</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => csvInputRef.current?.click()}
+                          className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-950 bg-slate-950 text-white hover:bg-slate-800 text-xs font-bold cursor-pointer"
+                        >
+                          <Upload className="w-4 h-4" aria-hidden="true" />
+                          <span>ייבוא מקובץ CSV</span>
+                        </button>
                       </div>
                     </div>
-                  )}
-                </>
+
+                    <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+                      <div className="flex items-center gap-2 text-sm font-black text-slate-950">
+                        <ImagePlus className="w-5 h-5 text-indigo-700" aria-hidden="true" />
+                        <span>השלמת תמונות שער מרוכזת</span>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        אתרים שחסרה להם תמונת שער:{' '}
+                        <strong className="tabular-nums text-slate-950">
+                          {siteCounts.missingImage}
+                        </strong>
+                        . הפקה מרוכזת תשמור עטיפות נושא בענן או צילומי מסך אוטומטיים.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={siteCounts.missingImage === 0 || isWorking}
+                        onClick={requestBatchGenerateMissingPreviews}
+                        className="min-h-9 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg border-2 border-slate-950 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
+                      >
+                        <CloudUpload className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          השלם תמונות לחסרים ({siteCounts.missingImage})
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
               )}
-            </>
-          )}
-        </div>
 
-        {/* חלון אישור מפורש לפני כל פעולת שינוי או מחיקה */}
-        {pendingConfirm && (
-          <div
-            className="absolute inset-0 z-10 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-action-title"
-          >
-            <div className="w-full max-w-md bg-white border-2 border-slate-950 rounded-2xl shadow-[6px_6px_0px_#ec4899] p-5 space-y-4">
-              <div className="flex items-start gap-3">
-                <div
-                  className={`w-10 h-10 rounded-lg inline-flex items-center justify-center shrink-0 ${
-                    pendingConfirm.isDestructive
-                      ? 'bg-rose-100 text-rose-700'
-                      : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+              {/* כלים: פריסה ל-GitHub */}
+              {activeNode === 'tools:deploy' && (
+                <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+                  <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-sm font-black text-slate-950">
+                        <KeyRound className="w-5 h-5 text-amber-600" aria-hidden="true" />
+                        <span>הגדרת FIREBASE_APPLET_CONFIG ל-GitHub Pages</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowSecretJson((prev) => !prev)}
+                          className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-slate-300 bg-white text-xs font-bold cursor-pointer"
+                        >
+                          {showSecretJson ? (
+                            <>
+                              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>הסתר</span>
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>הצג JSON</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!firebaseSecretJson}
+                          onClick={() => void handleCopyFirebaseSecret()}
+                          className="min-h-8 inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-950 text-lime-300 text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{copiedSecret ? 'הועתק!' : 'העתק'}</span>
+                        </button>
+                      </div>
+                    </div>
+                    <pre
+                      dir="ltr"
+                      className="p-3 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto"
+                    >
+                      {showSecretJson
+                        ? firebaseSecretJson || 'לא נמצאה תצורת Firebase פעילה'
+                        : maskedFirebaseSecretJson || 'לא נמצאה תצורת Firebase פעילה'}
+                    </pre>
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <h3 id="confirm-action-title" className="font-display text-base font-extrabold text-slate-950">
-                    {pendingConfirm.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 leading-relaxed">
-                    {pendingConfirm.description}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={() => setPendingConfirm(null)}
-                  className="min-h-10 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-100 cursor-pointer"
-                >
-                  ביטול
-                </button>
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={executeConfirmedAction}
-                  className={`min-h-10 px-4 py-2 rounded-lg border-2 border-slate-950 text-sm font-extrabold cursor-pointer ${
-                    pendingConfirm.isDestructive
-                      ? 'bg-rose-600 text-white hover:bg-rose-700'
-                      : 'bg-lime-400 text-slate-950 hover:bg-lime-300'
-                  }`}
-                >
-                  {isWorking ? 'מבצע...' : pendingConfirm.confirmLabel}
-                </button>
-              </div>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* חלון מוגדל להוספה או עריכת פרומפט ופרטים מזהים (שלב 1) */}
-      {promptModalMode && (
+      {/* מודאל אישור פעולה */}
+      {pendingConfirm && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="admin-prompt-editor-title"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!isWorking) setPendingConfirm(null);
+          }}
+          className="fixed inset-0 z-[90] bg-slate-950/75 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border-2 border-slate-950 bg-white p-5 sm:p-6 shadow-[6px_6px_0px_#020617] space-y-4 text-right"
+          >
+            <h3 className="font-display text-lg font-black text-slate-950">
+              {pendingConfirm.title}
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {pendingConfirm.description}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={() => setPendingConfirm(null)}
+                className="min-h-9 px-4 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                ביטול
+              </button>
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={() => void executeConfirmedAction()}
+                className={`min-h-9 px-4 py-1.5 rounded-lg text-xs font-black cursor-pointer disabled:opacity-50 ${
+                  pendingConfirm.isDestructive
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                    : 'bg-lime-400 hover:bg-lime-300 border-2 border-slate-950 text-slate-950'
+                }`}
+              >
+                {isWorking ? 'מבצע...' : pendingConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* מודאל יצירה/עריכה מוגדל של פרומפט (שלב 1) */}
+      {promptModalMode && isAuthorized && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-prompt-edit-modal-title"
           onClick={(e) => {
             e.stopPropagation();
             if (e.target === e.currentTarget && !isWorking) {
@@ -3506,172 +3000,49 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               setAdminPromptModalError(null);
             }
           }}
-          className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-[75] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5"
         >
           <form
             onSubmit={handleSaveAdminPromptEdit}
             onClick={(e) => e.stopPropagation()}
-            className="bg-[#101b22] border-2 border-lime-400 rounded-3xl max-w-5xl w-full h-[90vh] p-5 sm:p-6 shadow-[0_0_40px_rgba(34,211,238,0.22)] flex flex-col gap-4 text-slate-100"
+            className="w-full max-w-4xl h-[92vh] flex flex-col bg-[#101b22] text-white border-2 border-cyan-400 rounded-2xl shadow-[8px_8px_0px_#a3e635] p-4 sm:p-6 gap-4"
           >
-            {/* כותרת החלון */}
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3 shrink-0">
-              <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800 shrink-0">
+              <div>
                 <h3
-                  id="admin-prompt-editor-title"
-                  className="text-lg sm:text-2xl font-black text-lime-300 flex items-center gap-2"
+                  id="admin-prompt-edit-modal-title"
+                  className="font-display text-lg font-black text-white"
                 >
-                  {promptModalMode === 'create' ? (
-                    <Plus className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <Pencil className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  )}
-                  <span>
-                    {promptModalMode === 'create'
-                      ? 'הוספת פרומפט חדש למאגר (שלב 1)'
-                      : 'עריכת פרומפט ופרטים מזהים'}
-                  </span>
+                  {promptModalMode === 'create'
+                    ? 'הוספת פרומפט חדש לשלב 1'
+                    : `עריכת פרומפט · ${editingAdminPrompt?.promptName || ''}`}
                 </h3>
-                <div className="text-xs sm:text-sm text-slate-300 flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
-                  {editingAdminPrompt ? (
-                    <>
-                      <span>
-                        חשבונ/ית יוצר:{' '}
-                        <span dir="ltr" className="font-mono text-cyan-300">
-                          {editingAdminPrompt.ownerEmail || 'לא צוין'}
-                        </span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>נוצר: {formatPromptDateTime(editingAdminPrompt.createdAt)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        עודכן:{' '}
-                        {formatPromptDateTime(
-                          editingAdminPrompt.updatedAt || editingAdminPrompt.createdAt
-                        )}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>נוצר ישירות במסוף הניהול · {userEmail || 'מנהל'}</span>
-                      <span aria-hidden="true">·</span>
-                    </>
-                  )}
-                  <span>
-                    {adminPromptForm.promptText
-                      ? adminPromptForm.promptText.split('\n').length
-                      : 0}{' '}
-                    שורות
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{adminPromptForm.promptText.length} / 12,000 תווים</span>
-                </div>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {promptModalMode === 'edit' && editingAdminPrompt && (
-                  <>
-                    {isSuperAdmin && (
-                      <a
-                        href={GEMINI_CANVAS_SUPER_ADMIN_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() =>
-                          void handleLaunchGeminiCanvas(editingAdminPrompt, {
-                            title:
-                              adminPromptForm.gameName || adminPromptForm.promptName,
-                            creatorFirstName: adminPromptForm.creatorFirstName,
-                            className: adminPromptForm.className,
-                            siteUrl: adminPromptForm.createdSiteUrl,
-                            promptText: adminPromptForm.promptText,
-                          })
-                        }
-                        className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white border border-indigo-300 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          {canvasLaunchedPromptId === editingAdminPrompt.id
-                            ? 'הועתק ונפתח ב-Canvas!'
-                            : 'פתח ב-Gemini Canvas'}
-                        </span>
-                      </a>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={isWorking}
-                      onClick={() =>
-                        openPendingCanvasSiteModal(editingAdminPrompt, {
-                          title:
-                            adminPromptForm.gameName || adminPromptForm.promptName,
-                          creatorFirstName: adminPromptForm.creatorFirstName,
-                          className: adminPromptForm.className,
-                          siteUrl: adminPromptForm.createdSiteUrl,
-                          promptText: adminPromptForm.promptText,
-                        })
-                      }
-                      className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>העבר לשלב 2 (אישור אתר)</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleDownloadAdminPrompt({
-                          ...editingAdminPrompt,
-                          promptName:
-                            adminPromptForm.promptName || editingAdminPrompt.promptName,
-                          promptText: adminPromptForm.promptText,
-                        })
-                      }
-                      className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-600 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>הורד TXT</span>
-                    </button>
-                  </>
-                )}
-
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  aria-label="סגירת חלון הפרומפט"
-                  onClick={() => {
-                    setPromptModalMode(null);
-                    setEditingAdminPrompt(null);
-                    setAdminPromptModalError(null);
-                  }}
-                  className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={isWorking}
+                aria-label="סגירת חלון הפרומפט"
+                onClick={() => {
+                  setPromptModalMode(null);
+                  setEditingAdminPrompt(null);
+                  setAdminPromptModalError(null);
+                }}
+                className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
             </div>
 
             {adminPromptModalError && (
               <div
                 role="alert"
-                className="flex items-start justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-rose-500 bg-rose-950/80 text-rose-100 text-xs sm:text-sm shrink-0"
+                className="px-3.5 py-2.5 rounded-xl border border-rose-500 bg-rose-950/80 text-rose-100 text-xs sm:text-sm shrink-0"
               >
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{adminPromptModalError}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAdminPromptModalError(null)}
-                  aria-label="סגירת שגיאה"
-                  className="p-0.5 rounded hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
+                {adminPromptModalError}
               </div>
             )}
 
-            {/* פרטים מזהים, סוג יצירה וסטטוס */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-[#0b1116] border border-slate-800 rounded-2xl p-3.5 shrink-0">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-[#0b1116] border border-slate-800 rounded-xl p-3.5 shrink-0">
               <div className="sm:col-span-3 space-y-1">
                 <label
                   htmlFor="admin-edit-creation-type"
@@ -3688,7 +3059,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       creationType: e.target.value as MagicCreationType,
                     }))
                   }
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg bg-[#101b22] border border-slate-700 text-sm font-bold text-white outline-none"
                 >
                   {MAGIC_CREATION_TRACKS.map((track) => (
                     <option key={track.id} value={track.id}>
@@ -3714,8 +3085,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   onChange={(e) =>
                     setAdminPromptForm((prev) => ({ ...prev, promptName: e.target.value }))
                   }
-                  placeholder="למשל: חדר בריחה במערכת השמש"
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg bg-[#101b22] border border-slate-700 text-sm font-bold text-white outline-none"
                 />
               </div>
 
@@ -3735,8 +3105,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   onChange={(e) =>
                     setAdminPromptForm((prev) => ({ ...prev, gameName: e.target.value }))
                   }
-                  placeholder="השם שיוצג בכרטיסיית האתר"
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg bg-[#101b22] border border-slate-700 text-sm font-bold text-white outline-none"
                 />
               </div>
 
@@ -3759,8 +3128,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       creatorFirstName: e.target.value,
                     }))
                   }
-                  placeholder="ללא שם משפחה"
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg bg-[#101b22] border border-slate-700 text-sm font-bold text-white outline-none"
                 />
               </div>
 
@@ -3780,8 +3148,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   onChange={(e) =>
                     setAdminPromptForm((prev) => ({ ...prev, className: e.target.value }))
                   }
-                  placeholder="ד'2"
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg bg-[#101b22] border border-slate-700 text-sm font-bold text-white outline-none"
                 />
               </div>
 
@@ -3790,7 +3157,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   htmlFor="admin-edit-status"
                   className="block text-xs font-bold text-cyan-300"
                 >
-                  סטטוס הפקה
+                  סטטוס
                 </label>
                 <select
                   id="admin-edit-status"
@@ -3801,7 +3168,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       productionStatus: e.target.value === 'הופק' ? 'הופק' : 'ממתין',
                     }))
                   }
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-sm font-bold text-white outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg bg-[#101b22] border border-slate-700 text-sm font-bold text-white outline-none"
                 >
                   <option value="ממתין">ממתין להפקה</option>
                   <option value="הופק">הופק לאתר</option>
@@ -3813,65 +3180,33 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   htmlFor="admin-edit-site-url"
                   className="block text-xs font-bold text-cyan-300"
                 >
-                  קישור לאתר שנוצר (אופציונלי)
+                  קישור לתוצר (אופציונלי)
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="admin-edit-site-url"
-                    type="url"
-                    dir="ltr"
-                    maxLength={500}
-                    value={adminPromptForm.createdSiteUrl}
-                    onChange={(e) =>
-                      setAdminPromptForm((prev) => ({
-                        ...prev,
-                        createdSiteUrl: e.target.value,
-                      }))
-                    }
-                    placeholder="https://sites.google.com/..."
-                    className="flex-1 min-h-9 px-3 py-1.5 rounded-xl bg-[#101b22] border border-slate-700 focus:border-cyan-400 text-xs sm:text-sm font-mono text-white outline-none"
-                  />
-                  {normalizeHttpUrl(adminPromptForm.createdSiteUrl) && (
-                    <a
-                      href={normalizeHttpUrl(adminPromptForm.createdSiteUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-9 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-cyan-400/60 bg-cyan-400/15 text-cyan-300 text-xs font-bold hover:bg-cyan-400/25 shrink-0"
-                    >
-                      <span>בדיקה</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
+                <input
+                  id="admin-edit-site-url"
+                  type="url"
+                  dir="ltr"
+                  maxLength={500}
+                  value={adminPromptForm.createdSiteUrl}
+                  onChange={(e) =>
+                    setAdminPromptForm((prev) => ({
+                      ...prev,
+                      createdSiteUrl: e.target.value,
+                    }))
+                  }
+                  placeholder="https://..."
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg bg-[#101b22] border border-slate-700 text-xs font-mono text-white outline-none"
+                />
               </div>
             </div>
 
-            {/* עורך טקסט הפרומפט המוגדל */}
             <div className="flex-1 min-h-0 flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="admin-edit-prompt-text"
-                  className="text-xs sm:text-sm font-black text-lime-300"
-                >
-                  טקסט הפרומפט המלא *
-                </label>
-                {promptModalMode === 'edit' && (
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={adminPromptForm.isManualEdited}
-                      onChange={(e) =>
-                        setAdminPromptForm((prev) => ({
-                          ...prev,
-                          isManualEdited: e.target.checked,
-                        }))
-                      }
-                      className="w-4 h-4 accent-cyan-400 rounded cursor-pointer"
-                    />
-                    <span>סמן כנערך ידנית</span>
-                  </label>
-                )}
-              </div>
+              <label
+                htmlFor="admin-edit-prompt-text"
+                className="text-xs sm:text-sm font-black text-lime-300"
+              >
+                טקסט הפרומפט המלא *
+              </label>
               <textarea
                 id="admin-edit-prompt-text"
                 required
@@ -3884,52 +3219,44 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     isManualEdited: true,
                   }))
                 }
-                placeholder="הדביקו או כתבו כאן את ההנחיה המלאה לבניית המשחק, החידון, המצגת או האתר..."
-                className="flex-1 min-h-[220px] w-full p-4 sm:p-5 rounded-2xl bg-[#0b1116] border-2 border-slate-700 focus:border-cyan-400 text-slate-100 text-sm sm:text-base leading-relaxed focus:outline-none resize-none"
+                className="flex-1 min-h-[180px] w-full p-4 rounded-xl bg-[#0b1116] border border-slate-700 focus:border-cyan-400 text-slate-100 text-sm leading-relaxed focus:outline-none resize-none"
               />
             </div>
 
-            {/* סרגל שמירה תחתון */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 shrink-0">
-              <p className="text-xs text-slate-400">
-                הפרומפט יישמר במאגר שלב 1 ב-Firestore (שם פרטי ללא שם משפחה).
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isWorking}
-                  onClick={() => {
-                    setPromptModalMode(null);
-                    setEditingAdminPrompt(null);
-                    setAdminPromptModalError(null);
-                  }}
-                  className="min-h-10 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-bold cursor-pointer"
-                >
-                  ביטול
-                </button>
-                <button
-                  type="submit"
-                  disabled={isWorking}
-                  className="min-h-10 inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-lime-400 hover:bg-lime-300 text-slate-950 border-2 border-slate-950 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#06b6d4] cursor-pointer disabled:opacity-60"
-                >
-                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {promptModalMode === 'create'
-                      ? isWorking
-                        ? 'מוסיף פרומפט...'
-                        : 'הוספת פרומפט למאגר'
-                      : isWorking
-                        ? 'שומר שינויים...'
-                        : 'שמירת שינויים בפרומפט'}
-                  </span>
-                </button>
-              </div>
+            <div className="flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={() => {
+                  setPromptModalMode(null);
+                  setEditingAdminPrompt(null);
+                }}
+                className="min-h-10 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                ביטול
+              </button>
+              <button
+                type="submit"
+                disabled={isWorking}
+                className="min-h-10 inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-lime-400 hover:bg-lime-300 text-slate-950 border-2 border-slate-950 text-xs sm:text-sm font-black cursor-pointer disabled:opacity-60"
+              >
+                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {promptModalMode === 'create'
+                    ? isWorking
+                      ? 'מוסיף...'
+                      : 'הוספת פרומפט למאגר'
+                    : isWorking
+                      ? 'שומר...'
+                      : 'שמירת שינויים'}
+                </span>
+              </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* חלון העברת תוצר משלב 1 לתור הממתינים לאישור בשלב 2 */}
+      {/* מודאל העברה משלב 1 לתור האישור בשלב 2 (כולל העלאת תמונה מהמחשב) */}
       {pendingCanvasSite && isAuthorized && (
         <div
           role="dialog"
@@ -3950,25 +3277,22 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white border-2 border-slate-950 rounded-2xl shadow-[8px_8px_0px_#4f46e5] p-5 sm:p-6 space-y-4 text-slate-900"
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
-              <div className="space-y-1">
+              <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-700">
                   <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>מעבר משלב 1 לשלב 2 · הוספת תוצר לאישור</span>
+                  <span>מעבר משלב 1 לשלב 2 · תור אישור אתרים</span>
                 </div>
                 <h3
                   id="canvas-pending-site-title"
-                  className="font-display text-lg sm:text-xl font-black text-slate-950"
+                  className="font-display text-lg sm:text-xl font-black text-slate-950 mt-0.5"
                 >
-                  העברת האתר שנוצר לרשימת הממתינים לאישור
+                  העברת התוצר לרשימת הממתינים לאישור
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600">
-                  פרטי יוצר הפרומפט נטענו אוטומטית. הדביקו את הקישור שהופק ואשרו העברה לשלב 2 לבדיקה ואישור פרסום.
-                </p>
               </div>
               <button
                 type="button"
                 disabled={isWorking}
-                aria-label="סגירת חלון הוספה לממתינים"
+                aria-label="סגירת חלון ההעברה"
                 onClick={() => {
                   setPendingCanvasSite(null);
                   setCanvasSiteModalError(null);
@@ -3982,20 +3306,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             {canvasSiteModalError && (
               <div
                 role="alert"
-                className="flex items-start justify-between gap-2 p-3 rounded-xl border border-rose-400 bg-rose-50 text-rose-950 text-xs sm:text-sm"
+                className="p-3 rounded-xl border border-rose-400 bg-rose-50 text-rose-950 text-xs sm:text-sm"
               >
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{canvasSiteModalError}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCanvasSiteModalError(null)}
-                  aria-label="סגירת הודעת שגיאה"
-                  className="p-0.5 rounded hover:bg-black/5 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
+                {canvasSiteModalError}
               </div>
             )}
 
@@ -4005,36 +3318,23 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   htmlFor="canvas-pending-site-url"
                   className="block text-xs font-extrabold text-slate-800"
                 >
-                  קישור האתר / שיתוף שנוצר ב-Gemini Canvas *
+                  קישור האתר שנוצר *
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="canvas-pending-site-url"
-                    type="url"
-                    dir="ltr"
-                    required
-                    maxLength={500}
-                    value={pendingCanvasSite.siteUrl}
-                    onChange={(e) =>
-                      setPendingCanvasSite((prev) =>
-                        prev ? { ...prev, siteUrl: e.target.value } : prev
-                      )
-                    }
-                    placeholder="https://gemini.google.com/share/... או https://sites.google.com/..."
-                    className="flex-1 min-h-10 px-3 py-2 rounded-xl border-2 border-slate-300 focus:border-indigo-600 bg-slate-50 text-xs sm:text-sm font-mono outline-none"
-                  />
-                  {normalizeHttpUrl(pendingCanvasSite.siteUrl) && (
-                    <a
-                      href={normalizeHttpUrl(pendingCanvasSite.siteUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-10 inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:bg-slate-100 shrink-0"
-                    >
-                      <span>בדיקה</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
+                <input
+                  id="canvas-pending-site-url"
+                  type="url"
+                  dir="ltr"
+                  required
+                  maxLength={500}
+                  value={pendingCanvasSite.siteUrl}
+                  onChange={(e) =>
+                    setPendingCanvasSite((prev) =>
+                      prev ? { ...prev, siteUrl: e.target.value } : prev
+                    )
+                  }
+                  placeholder="https://gemini.google.com/share/... או https://sites.google.com/..."
+                  className="w-full min-h-10 px-3 py-2 rounded-lg border border-slate-300 focus:border-indigo-600 bg-slate-50 text-xs sm:text-sm font-mono outline-none"
+                />
               </div>
 
               <div className="sm:col-span-6 space-y-1">
@@ -4042,7 +3342,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   htmlFor="canvas-pending-site-title"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  שם האתר / המשחק *
+                  שם האתר / היצירה *
                 </label>
                 <input
                   id="canvas-pending-site-title"
@@ -4055,7 +3355,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       prev ? { ...prev, title: e.target.value } : prev
                     )
                   }
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl border border-slate-300 focus:border-slate-950 text-sm font-bold outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-bold outline-none"
                 />
               </div>
 
@@ -4064,7 +3364,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   htmlFor="canvas-pending-site-creator"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  יוצר/ת הפרומפט *
+                  יוצר/ת *
                 </label>
                 <input
                   id="canvas-pending-site-creator"
@@ -4077,7 +3377,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       prev ? { ...prev, creatorFirstName: e.target.value } : prev
                     )
                   }
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl border border-slate-300 focus:border-slate-950 text-sm font-bold outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-bold outline-none"
                 />
               </div>
 
@@ -4086,7 +3386,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   htmlFor="canvas-pending-site-class"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  כיתה / שכבה *
+                  כיתה *
                 </label>
                 <input
                   id="canvas-pending-site-class"
@@ -4099,13 +3399,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       prev ? { ...prev, className: e.target.value } : prev
                     )
                   }
-                  className="w-full min-h-9 px-3 py-1.5 rounded-xl border border-slate-300 focus:border-slate-950 text-sm font-bold outline-none"
+                  className="w-full min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-bold outline-none"
                 />
               </div>
 
               <div className="sm:col-span-12 space-y-1.5">
                 <span className="block text-xs font-bold text-slate-700">
-                  תוויות האתר *
+                  תוויות הכרטיסייה *
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {SITE_TAGS.map((tag) => {
@@ -4115,7 +3415,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         key={tag}
                         type="button"
                         onClick={() => togglePendingCanvasTag(tag)}
-                        className={`min-h-8 px-3 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                        className={`min-h-8 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
                           active
                             ? 'bg-slate-950 text-lime-300 border-slate-950'
                             : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'
@@ -4133,7 +3433,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   htmlFor="canvas-pending-site-desc"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  תיאור קצר לכרטיס האתר
+                  תיאור קצר לכרטיסייה
                 </label>
                 <textarea
                   id="canvas-pending-site-desc"
@@ -4145,12 +3445,12 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       prev ? { ...prev, description: e.target.value } : prev
                     )
                   }
-                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-slate-950 text-xs sm:text-sm outline-none"
+                  className="w-full p-2.5 rounded-lg border border-slate-300 text-xs sm:text-sm outline-none"
                 />
               </div>
 
               <div className="sm:col-span-12 p-3 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                <div className="sm:col-span-5 aspect-video rounded-lg overflow-hidden border border-slate-950 bg-slate-900">
+                <div className="sm:col-span-5 aspect-video rounded-lg overflow-hidden border border-slate-300 bg-slate-900">
                   <SitePreviewMedia
                     title={pendingCanvasSite.title || 'יצירה חדשה'}
                     creatorsText={pendingCanvasSite.creatorFirstName}
@@ -4163,15 +3463,22 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   />
                 </div>
                 <div className="sm:col-span-7 space-y-2">
-                  <div className="text-xs font-extrabold text-slate-900">
-                    תמונת תצוגה מקדימה (אופציונלי —{' '}
+                  <div className="text-xs font-bold text-slate-800">
+                    תמונת שער (
                     {canvasPreviewKind === 'saved'
-                      ? 'קישור שמור'
+                      ? 'תמונה מותאמת'
                       : canvasPreviewKind === 'screenshot'
-                        ? 'צילום מסך אוטומטי'
+                        ? 'צילום מסך'
                         : 'עטיפת נושא חכמה'}
                     )
                   </div>
+                  <input
+                    ref={canvasImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleCanvasImageSelected(e)}
+                    className="sr-only"
+                  />
                   <input
                     type="url"
                     dir="ltr"
@@ -4188,8 +3495,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
+                      disabled={isGeneratingFormPreview}
+                      onClick={() => canvasImageInputRef.current?.click()}
+                      className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-950 bg-lime-400 text-slate-950 text-xs font-black hover:bg-lime-300 cursor-pointer disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{isGeneratingFormPreview ? 'מעלה...' : 'העלאה מהמחשב'}</span>
+                    </button>
+                    <button
+                      type="button"
                       disabled={isGeneratingFormPreview || !pendingCanvasSite.siteUrl.trim()}
-                      onClick={() => handleApplyScreenshotToForm('canvasForm')}
+                      onClick={handleApplyScreenshotToCanvasForm}
                       className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-xs font-bold hover:bg-slate-100 cursor-pointer disabled:opacity-50"
                     >
                       <Camera className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4198,22 +3514,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     <button
                       type="button"
                       disabled={isGeneratingFormPreview}
-                      onClick={() => handleGenerateAndUploadForForm('canvasForm')}
-                      className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-950 bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
+                      onClick={() => void handleGenerateAndUploadForCanvasForm()}
+                      className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100 cursor-pointer disabled:opacity-50"
                     >
                       <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>
-                        {isGeneratingFormPreview ? 'מייצר...' : 'עטיפת נושא לענן'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isGeneratingFormPreview}
-                      onClick={() => handleDownloadCoverForForm('canvasForm')}
-                      className="min-h-8 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-                    >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>PNG</span>
+                      <span>עטיפת נושא לענן</span>
                     </button>
                   </div>
                 </div>
@@ -4221,8 +3526,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-              <span className="text-xs font-bold text-amber-800">
-                סטטוס שמירה: ממתין לאישור (לא יפורסם לציבור לפני אישורכם)
+              <span className="text-xs font-semibold text-amber-800">
+                יישמר בסטטוס: ממתין לאישור (שלב 2)
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -4232,17 +3537,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     setPendingCanvasSite(null);
                     setCanvasSiteModalError(null);
                   }}
-                  className="min-h-10 px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-bold hover:bg-slate-100 cursor-pointer"
+                  className="min-h-9 px-4 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold cursor-pointer"
                 >
                   ביטול
                 </button>
                 <button
                   type="submit"
-                  disabled={isWorking}
-                  className="min-h-10 inline-flex items-center gap-1.5 px-5 py-2 rounded-xl border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#4f46e5] cursor-pointer disabled:opacity-60"
+                  disabled={isWorking || isGeneratingFormPreview}
+                  className="min-h-9 inline-flex items-center gap-1.5 px-5 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs sm:text-sm font-black cursor-pointer disabled:opacity-60"
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{isWorking ? 'מוסיף לממתינים...' : 'אשר והוסף לממתינים לאישור'}</span>
+                  <span>{isWorking ? 'מעביר...' : 'העבר לממתינים לאישור'}</span>
                 </button>
               </div>
             </div>

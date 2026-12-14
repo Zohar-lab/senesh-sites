@@ -498,6 +498,63 @@ export async function addFeedbackToFirestore(
   }
 }
 
+/**
+ * עדכון משוב קיים על ידי מנהל / עורך מורשה ב-Firestore
+ */
+export async function updateFeedbackInFirestore(
+  feedbackId: string,
+  input: {
+    playerName: string;
+    playerGrade?: string;
+    rating: number;
+    comment: string;
+  }
+): Promise<void> {
+  if (!VALID_ID_REGEX.test(feedbackId)) {
+    throw new Error('מזהה משוב לא תקין לעדכון.');
+  }
+
+  const playerName = sanitizeStudentDisplayName(input.playerName || '').slice(0, 35);
+  if (!playerName) {
+    throw new Error('אנא כתבו שם פרטי תקין למשוב (ללא שם משפחה וללא @).');
+  }
+
+  const comment = (input.comment || '').trim().slice(0, 350);
+  if (comment.length < 3) {
+    throw new Error('תוכן המשוב חייב להכיל לפחות 3 תווים.');
+  }
+
+  const rating = Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5)));
+  const playerGrade = (input.playerGrade || '').trim().slice(0, 15);
+
+  const path = `feedbacks/${feedbackId}`;
+  try {
+    await updateDoc(doc(requireDb(), 'feedbacks', feedbackId), {
+      playerName,
+      playerGrade,
+      rating,
+      comment,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * מחיקת משוב קיים על ידי מנהל / עורך מורשה ב-Firestore
+ */
+export async function deleteFeedbackFromFirestore(feedbackId: string): Promise<void> {
+  if (!VALID_ID_REGEX.test(feedbackId)) {
+    throw new Error('מזהה משוב לא תקין למחיקה.');
+  }
+  const path = `feedbacks/${feedbackId}`;
+  try {
+    await deleteDoc(doc(requireDb(), 'feedbacks', feedbackId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function checkEditorAuthorization(email?: string | null): Promise<boolean> {
   const normalized = (email || '').trim().toLowerCase();
   if (!normalized) return false;

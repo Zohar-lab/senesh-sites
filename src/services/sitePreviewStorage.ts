@@ -44,26 +44,104 @@ function translateStorageError(err: unknown): Error {
   );
 }
 
+export interface ProcessedUploadImage {
+  blob: Blob;
+  extension: 'jpg' | 'png';
+  contentType: 'image/jpeg' | 'image/png';
+}
+
 /**
- * העלאת תמונת תצוגה מקדימה (PNG) ל-Firebase Storage והחזרת קישור קבוע בענן
+ * עיבוד תמונה שנבחרה מהמחשב של המנהל: בדיקת פורמט, התאמת גודל מרבי 1280x720
+ * ודחיסה איכותית לצורך העלאה מהירה ל-Firebase Storage (ללא שמירת base64 במסד הנתונים).
+ */
+export async function processComputerImageForUpload(
+  file: File
+): Promise<ProcessedUploadImage> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('יש לבחור קובץ תמונה תקין (JPG, PNG, WEBP או GIF).');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('התמונה גדולה מדי (מעל 15MB). בחרו תמונה קטנה יותר.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () =>
+        reject(new Error('לא הצלחנו לקרוא את קובץ התמונה שנבחר. נסו קובץ JPG או PNG.'));
+      el.src = objectUrl;
+    });
+
+    const maxWidth = 1280;
+    const maxHeight = 720;
+    const srcW = Math.max(1, img.naturalWidth || img.width);
+    const srcH = Math.max(1, img.naturalHeight || img.height);
+    const ratio = Math.min(1, maxWidth / srcW, maxHeight / srcH);
+    const targetW = Math.max(1, Math.round(srcW * ratio));
+    const targetH = Math.max(1, Math.round(srcH * ratio));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('הדפדפן לא הצליח לעבד את התמונה להעלאה.');
+    }
+
+    const keepPng = file.type === 'image/png';
+    if (!keepPng) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
+    }
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const contentType: 'image/jpeg' | 'image/png' = keepPng ? 'image/png' : 'image/jpeg';
+    const extension: 'jpg' | 'png' = keepPng ? 'png' : 'jpg';
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) => {
+          if (!result) {
+            reject(new Error('עיבוד התמונה נכשל בדפדפן.'));
+            return;
+          }
+          resolve(result);
+        },
+        contentType,
+        keepPng ? 0.92 : 0.88
+      );
+    });
+
+    return { blob, extension, contentType };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * העלאת תמונת תצוגה מקדימה או תמונה שהועלתה מהמחשב ל-Firebase Storage והחזרת קישור קבוע בענן
  */
 export async function uploadSiteCoverToStorage(
   siteIdOrSlug: string,
-  pngBlob: Blob
+  imageBlob: Blob,
+  extension: 'png' | 'jpg' = 'png',
+  contentType: string = extension === 'jpg' ? 'image/jpeg' : 'image/png'
 ): Promise<string> {
   if (!isFirebaseStorageConfigured || !storage) {
     throw new Error(
-      'דלי האחסון (Firebase Storage) אינו מוגדר בבנייה זו. ניתן להוריד את קובץ ה-PNG למחשב או לשמור קישור צילום מסך ישיר.'
+      'דלי האחסון (Firebase Storage) אינו מוגדר בבנייה זו. הפעילו Storage במסוף Firebase או הזינו קישור תמונה ישיר.'
     );
   }
 
   const safeSlug = sanitizeFileSlug(siteIdOrSlug);
-  const objectPath = `site-previews/${safeSlug}-${Date.now()}.png`;
+  const objectPath = `site-previews/${safeSlug}-${Date.now()}.${extension}`;
   const storageRef = ref(storage, objectPath);
 
   const uploadTask = (async () => {
-    await uploadBytes(storageRef, pngBlob, {
-      contentType: 'image/png',
+    await uploadBytes(storageRef, imageBlob, {
+      contentType,
       cacheControl: 'public,max-age=31536000',
     });
     const downloadUrl = await getDownloadURL(storageRef);
@@ -80,7 +158,7 @@ export async function uploadSiteCoverToStorage(
       () =>
         reject(
           new Error(
-            'ההעלאה ל-Firebase Storage התארכה מדי (ייתכן שהשירות טרם הופעל בפרויקט). ניתן להוריד את התמונה כ-PNG או להשתמש בקישור צילום מסך.'
+            'ההעלאה ל-Firebase Storage התארכה מדי (ייתכן שהשירות טרם הופעל בפרויקט). ניתן להזין קישור תמונה ישיר.'
           )
         ),
       15000

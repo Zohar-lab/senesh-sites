@@ -98,6 +98,61 @@ const COVER_THEMES: Record<string, SmartCoverTheme> = {
     accentSecondary: '#fbbf24',
     surfaceTint: 'rgba(224, 242, 254, 0.15)',
   },
+  science: {
+    motif: 'research',
+    tagLabel: 'מדעים',
+    bgStart: '#022c22',
+    bgMid: '#047857',
+    bgEnd: '#10b981',
+    gridColor: 'rgba(167, 243, 208, 0.16)',
+    accentPrimary: '#34d399',
+    accentSecondary: '#fde047',
+    surfaceTint: 'rgba(209, 250, 229, 0.16)',
+  },
+  hebrew: {
+    motif: 'info',
+    tagLabel: 'שפה',
+    bgStart: '#1e1b4b',
+    bgMid: '#3730a3',
+    bgEnd: '#6366f1',
+    gridColor: 'rgba(199, 210, 254, 0.16)',
+    accentPrimary: '#a5b4fc',
+    accentSecondary: '#fde047',
+    surfaceTint: 'rgba(224, 231, 255, 0.16)',
+  },
+  english: {
+    motif: 'tech',
+    tagLabel: 'אנגלית',
+    bgStart: '#0f172a',
+    bgMid: '#1d4ed8',
+    bgEnd: '#3b82f6',
+    gridColor: 'rgba(191, 219, 254, 0.16)',
+    accentPrimary: '#60a5fa',
+    accentSecondary: '#facc15',
+    surfaceTint: 'rgba(219, 234, 254, 0.16)',
+  },
+  mafteachHalev: {
+    motif: 'community',
+    tagLabel: 'מפתח הלב',
+    bgStart: '#4c0519',
+    bgMid: '#be123c',
+    bgEnd: '#f43f5e',
+    gridColor: 'rgba(254, 205, 211, 0.16)',
+    accentPrimary: '#fda4af',
+    accentSecondary: '#fde047',
+    surfaceTint: 'rgba(255, 228, 230, 0.16)',
+  },
+  mathUpper: {
+    motif: 'arcade',
+    tagLabel: 'מתמטיקה ד׳–ו׳',
+    bgStart: '#431407',
+    bgMid: '#c2410c',
+    bgEnd: '#f97316',
+    gridColor: 'rgba(254, 215, 170, 0.16)',
+    accentPrimary: '#fdba74',
+    accentSecondary: '#22d3ee',
+    surfaceTint: 'rgba(255, 237, 213, 0.16)',
+  },
   research: {
     motif: 'research',
     tagLabel: 'חקר ומדע',
@@ -156,6 +211,11 @@ export function getSmartCoverTheme(
   if (normalized === 'מצגת נושא') return COVER_THEMES.presentation;
   if (normalized === 'כרזה ומידע' || normalized === 'מידע') return COVER_THEMES.info;
   if (normalized === 'מיני-מוזיאון') return COVER_THEMES.museum;
+  if (normalized === 'מדעים') return COVER_THEMES.science;
+  if (normalized === 'שפה') return COVER_THEMES.hebrew;
+  if (normalized === 'אנגלית') return COVER_THEMES.english;
+  if (normalized === 'מפתח הלב') return COVER_THEMES.mafteachHalev;
+  if (normalized === 'מתמטיקה ד׳–ו׳') return COVER_THEMES.mathUpper;
   if (normalized === 'חקר ומדע' || normalized === 'חקר') return COVER_THEMES.research;
   if (normalized === 'חברה וקהילה' || normalized === 'חברה') return COVER_THEMES.community;
   if (normalized === 'מועצת תלמידים') return COVER_THEMES.council;

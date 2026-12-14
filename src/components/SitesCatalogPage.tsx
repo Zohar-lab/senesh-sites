@@ -7,6 +7,7 @@ import {
   Clock,
   Globe,
   Info,
+  Plus,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -45,6 +46,9 @@ interface SitesCatalogPageProps {
   onRetryLoad?: () => void;
   onOpenAdmin?: () => void;
   onOpenGuide?: (sectionId: GuideSectionId) => void;
+  isAdminAuthorized?: boolean;
+  adminAllSites?: StudentSiteItem[];
+  onOpenSiteManager?: (site: StudentSiteItem | null, initialTab?: 'details' | 'feedbacks') => void;
 }
 
 const GRADES: GradeFilter[] = ['כל השכבות', "א'-ב'", "ג'-ד'", "ה'-ו'"];
@@ -60,6 +64,11 @@ const TAG_ACTIVE_STYLES: Record<TagFilter, string> = {
   'מצגת נושא': 'bg-cyan-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
   'כרזה ומידע': 'bg-sky-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
   'מיני-מוזיאון': 'bg-teal-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
+  מדעים: 'bg-emerald-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  שפה: 'bg-indigo-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  אנגלית: 'bg-sky-600 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'מפתח הלב': 'bg-rose-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
+  'מתמטיקה ד׳–ו׳': 'bg-orange-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
   'חקר ומדע': 'bg-lime-400 text-slate-950 border-slate-950 shadow-[3px_3px_0px_#020617]',
   'חברה וקהילה': 'bg-pink-500 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
   'מועצת תלמידים': 'bg-violet-600 text-white border-slate-950 shadow-[3px_3px_0px_#020617]',
@@ -81,30 +90,53 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
   onRetryLoad,
   onOpenAdmin,
   onOpenGuide,
+  isAdminAuthorized = false,
+  adminAllSites,
+  onOpenSiteManager,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<TagFilter>('הכל');
   const [selectedGrade, setSelectedGrade] = useState<GradeFilter>('כל השכבות');
   const [sortMode, setSortMode] = useState<SiteSortMode>('tag-order');
   const [catalogView, setCatalogView] = useState<'search' | 'newest' | 'featured'>('search');
+  const [adminStatusView, setAdminStatusView] = useState<'מאושר' | 'ממתין' | 'נדחה' | 'הכל'>('מאושר');
+
+  const activeSitesPool = useMemo(() => {
+    if (!isAdminAuthorized || adminStatusView === 'מאושר') {
+      return sites;
+    }
+    const adminPool = adminAllSites && adminAllSites.length > 0 ? adminAllSites : sites;
+    if (adminStatusView === 'הכל') return adminPool;
+    return adminPool.filter((s) => s.status === adminStatusView);
+  }, [isAdminAuthorized, adminStatusView, sites, adminAllSites]);
+
+  const adminStatusCounts = useMemo(() => {
+    const adminPool = adminAllSites && adminAllSites.length > 0 ? adminAllSites : sites;
+    return {
+      approved: sites.length,
+      pending: adminPool.filter((s) => s.status === 'ממתין').length,
+      rejected: adminPool.filter((s) => s.status === 'נדחה').length,
+      all: adminPool.length,
+    };
+  }, [adminAllSites, sites]);
 
   // 1. חדשים: 6 האתרים החדשים ביותר
   const newestSites = useMemo(
-    () => sortSites(sites, 'newest').slice(0, 6),
-    [sites]
+    () => sortSites(activeSitesPool, 'newest').slice(0, 6),
+    [activeSitesPool]
   );
 
   // 2. נבחרים: 6 האתרים הנבחרים
   const featuredSites = useMemo(() => {
-    const marked = sites.filter((s) => s.isFeatured);
+    const marked = activeSitesPool.filter((s) => s.isFeatured);
     return sortSites(marked, 'newest').slice(0, 6);
-  }, [sites]);
+  }, [activeSitesPool]);
 
   // 3. חיפוש לפי תוויות + מיון תצוגה לפי התוויות
   const filteredAndSortedSites = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    const filtered = sites.filter((site) => {
+    const filtered = activeSitesPool.filter((site) => {
       const matchesTag =
         selectedTag === 'הכל' || (site.tags || []).includes(selectedTag);
 
@@ -124,11 +156,11 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
     });
 
     return sortSites(filtered, sortMode, selectedTag);
-  }, [sites, searchQuery, selectedTag, selectedGrade, sortMode]);
+  }, [activeSitesPool, searchQuery, selectedTag, selectedGrade, sortMode]);
 
   const tagCounts = useMemo(() => {
     const map: Record<TagFilter, number> = {
-      הכל: sites.length,
+      הכל: activeSitesPool.length,
       משחקים: 0,
       'חדר בריחה': 0,
       'חידון וטריוויה': 0,
@@ -136,12 +168,17 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
       'מצגת נושא': 0,
       'כרזה ומידע': 0,
       'מיני-מוזיאון': 0,
+      מדעים: 0,
+      שפה: 0,
+      אנגלית: 0,
+      'מפתח הלב': 0,
+      'מתמטיקה ד׳–ו׳': 0,
       'חקר ומדע': 0,
       'חברה וקהילה': 0,
       'מועצת תלמידים': 0,
       'מחשבים ורשת': 0,
     };
-    for (const s of sites) {
+    for (const s of activeSitesPool) {
       for (const t of s.tags || []) {
         if (t in map) {
           map[t] += 1;
@@ -149,7 +186,7 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
       }
     }
     return map;
-  }, [sites]);
+  }, [activeSitesPool]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -177,6 +214,12 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
         feedbackCount={siteFeedbacks.length}
         averageRating={avg}
         onOpen={onOpenSite}
+        isAdminMode={isAdminAuthorized}
+        onManageSite={
+          isAdminAuthorized && onOpenSiteManager
+            ? (target) => onOpenSiteManager(target, 'details')
+            : undefined
+        }
       />
     );
   };
@@ -293,6 +336,62 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
             label="הסבר על סינון וחיפוש אתרים"
           />
         </div>
+
+        {/* סרגל ניהול ישיר מתוך דף האתרים (למנהלים ומורשים בלבד) */}
+        {isAdminAuthorized && onOpenSiteManager && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50/90 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-black text-slate-900">
+                <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                <span>ניהול ישיר בדף האתרים:</span>
+              </span>
+
+              <div className="inline-flex flex-wrap items-center gap-1 bg-white border border-slate-300 rounded-lg p-0.5">
+                {(
+                  [
+                    { id: 'מאושר', label: `מאושרים (${adminStatusCounts.approved})` },
+                    { id: 'ממתין', label: `ממתינים לאישור (${adminStatusCounts.pending})` },
+                    { id: 'נדחה', label: `נדחו (${adminStatusCounts.rejected})` },
+                    { id: 'הכל', label: `הכל (${adminStatusCounts.all})` },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setAdminStatusView(item.id)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                      adminStatusView === item.id
+                        ? 'bg-slate-950 text-lime-300'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenSiteManager(null, 'details')}
+                className="min-h-8 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>הוספת אתר חדש</span>
+              </button>
+              {onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="min-h-8 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-slate-950 text-slate-800 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <span>מסוף הניהול המלא</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {isLoading && (
           <div
             aria-live="polite"
@@ -523,7 +622,7 @@ export const SitesCatalogPage: React.FC<SitesCatalogPageProps> = ({
               <div className="flex items-center gap-3 text-xs sm:text-sm text-slate-600 tabular-nums">
                 <span>
                   מציג <strong className="font-bold text-slate-950">{filteredAndSortedSites.length}</strong>{' '}
-                  מתוך {sites.length} אתרים
+                  מתוך {activeSitesPool.length} אתרים
                 </span>
                 {hasActiveFilters && (
                   <button

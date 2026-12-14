@@ -26,6 +26,10 @@ import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { GamePromptGeneratorPage } from './components/GamePromptGeneratorPage';
 import { GuideInfoButton } from './components/GuideInfoButton';
 import { PortalGuideModal } from './components/PortalGuideModal';
+import {
+  SiteAdminEditModal,
+  SiteAdminSavePayload,
+} from './components/SiteAdminEditModal';
 import { SiteCard } from './components/SiteCard';
 import { SitesCatalogPage } from './components/SitesCatalogPage';
 import { SiteShowcaseModal } from './components/SiteShowcaseModal';
@@ -37,12 +41,17 @@ import { firebaseConfigError, isFirebaseConfigured } from './services/firebaseAp
 import {
   addFeedbackToFirestore,
   checkEditorAuthorization,
+  createSiteInFirestore,
+  deleteFeedbackFromFirestore,
+  deleteSiteInFirestore,
   subscribeAllPromptsForAdmin,
   subscribeAllSitesForAdmin,
   subscribeApprovedSites,
   subscribeFeedbacks,
   subscribeUserOwnedSites,
   subscribeUserPrompts,
+  updateFeedbackInFirestore,
+  updateSiteInFirestore,
 } from './services/firestorePortal';
 import {
   formatGoogleAuthError,
@@ -111,6 +120,7 @@ export default function App() {
   const [firestoreLoadError, setFirestoreLoadError] = useState<string | null>(null);
   const [subscriptionNonce, setSubscriptionNonce] = useState<number>(0);
   const [firestoreFeedbacks, setFirestoreFeedbacks] = useState<Record<string, SiteFeedback[]>>({});
+  const [localDemoSites, setLocalDemoSites] = useState<StudentSiteItem[]>(() => DEMO_SITES);
   const [localDemoFeedbacks, setLocalDemoFeedbacks] = useState<Record<string, SiteFeedback[]>>(
     () => INITIAL_DEMO_FEEDBACK
   );
@@ -126,6 +136,17 @@ export default function App() {
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [isAdminAuthorized, setIsAdminAuthorized] = useState<boolean>(false);
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(false);
+  const [adminAllSites, setAdminAllSites] = useState<StudentSiteItem[]>([]);
+  const [adminRefreshNonce, setAdminRefreshNonce] = useState<number>(0);
+  const [siteManagerState, setSiteManagerState] = useState<{
+    isOpen: boolean;
+    site: StudentSiteItem | null;
+    initialTab: 'details' | 'feedbacks';
+  }>({
+    isOpen: false,
+    site: null,
+    initialTab: 'details',
+  });
   const [adminInitialTab, setAdminInitialTab] = useState<'prompts' | 'sites'>('prompts');
   const [adminPopupAlerts, setAdminPopupAlerts] = useState<AdminPopupAlert[]>([]);
   const [isOrgAlertCollapsed, setIsOrgAlertCollapsed] = useState<boolean>(false);
@@ -297,6 +318,7 @@ export default function App() {
       knownAdminSiteIdsRef.current = null;
       knownAdminPromptIdsRef.current = null;
       setAdminPopupAlerts([]);
+      setAdminAllSites([]);
       return;
     }
 
@@ -311,6 +333,7 @@ export default function App() {
 
     const unsubAdminSites = subscribeAllSitesForAdmin(
       (allSites) => {
+        setAdminAllSites(allSites);
         const nextIds = new Set(allSites.map((s) => s.id));
         if (knownAdminSiteIdsRef.current === null) {
           knownAdminSiteIdsRef.current = nextIds;
@@ -478,14 +501,27 @@ export default function App() {
 
   const isLoading = !hasLoadedFirestore;
   const usingDemoFallback = hasLoadedFirestore && firestoreSites.length === 0;
-  const sites = usingDemoFallback ? DEMO_SITES : firestoreSites;
+  const sites = usingDemoFallback ? localDemoSites : firestoreSites;
 
   const feedbackBySite = useMemo(() => {
     if (usingDemoFallback) {
-      return localDemoFeedbacks;
+      return { ...localDemoFeedbacks, ...firestoreFeedbacks };
     }
     return firestoreFeedbacks;
   }, [usingDemoFallback, localDemoFeedbacks, firestoreFeedbacks]);
+
+  const resolvedActiveSite = useMemo(() => {
+    if (!activeSite) return null;
+    return [...adminAllSites, ...sites].find((s) => s.id === activeSite.id) || activeSite;
+  }, [activeSite, adminAllSites, sites]);
+
+  const resolvedManagedSite = useMemo(() => {
+    if (!siteManagerState.site) return null;
+    return (
+      [...adminAllSites, ...sites].find((s) => s.id === siteManagerState.site?.id) ||
+      siteManagerState.site
+    );
+  }, [siteManagerState.site, adminAllSites, sites]);
 
   // בדף הראשי מפרסמים אתרים נבחרים בלבד
   const homeFeaturedSites = useMemo(() => {
@@ -493,10 +529,78 @@ export default function App() {
     return sortSites(marked, 'newest');
   }, [sites]);
 
-  const handleAddFeedback = async (newItem: Omit<SiteFeedback, 'id' | 'createdAt'>) => {
-    const existsInFirestore = firestoreSites.some((s) => s.id === newItem.siteId);
+  const handleOpenSiteManager = (
+    site: StudentSiteItem | null,
+    initialTab: 'details' | 'feedbacks' = 'details'
+  ) => {
+    if (!isAdminAuthorized) return;
+    setSiteManagerState({ isOpen: true, site, initialTab });
+  };
 
-    if (existsInFirestore) {
+  const handleAdminSaveSite = async (
+    payload: SiteAdminSavePayload,
+    existingSite: StudentSiteItem | null
+  ) => {
+    if (!isAdminAuthorized) return;
+
+    if (isFirebaseConfigured) {
+      const existsInFirestore = Boolean(
+        existingSite &&
+          (adminAllSites.some((s) => s.id === existingSite.id) ||
+            firestoreSites.some((s) => s.id === existingSite.id))
+      );
+
+      if (existsInFirestore && existingSite) {
+        await updateSiteInFirestore(existingSite.id, payload);
+      } else {
+        await createSiteInFirestore(
+          payload,
+          existingSite ? existingSite.id : undefined
+        );
+      }
+      setAdminRefreshNonce((prev) => prev + 1);
+      return;
+    }
+
+    if (existingSite) {
+      setLocalDemoSites((prev) =>
+        prev.map((s) => (s.id === existingSite.id ? { ...s, ...payload } : s))
+      );
+    } else {
+      const newLocal: StudentSiteItem = {
+        ...payload,
+        id: `demo-custom-${Date.now()}`,
+        isDemo: true,
+      };
+      setLocalDemoSites((prev) => [newLocal, ...prev]);
+    }
+  };
+
+  const handleAdminDeleteSite = async (site: StudentSiteItem) => {
+    if (!isAdminAuthorized) return;
+
+    if (isFirebaseConfigured) {
+      const existsInFirestore =
+        adminAllSites.some((s) => s.id === site.id) ||
+        firestoreSites.some((s) => s.id === site.id);
+      if (existsInFirestore) {
+        await deleteSiteInFirestore(site.id);
+        setAdminRefreshNonce((prev) => prev + 1);
+      }
+    }
+
+    setLocalDemoSites((prev) => prev.filter((s) => s.id !== site.id));
+    if (activeSite?.id === site.id) {
+      setActiveSite(null);
+    }
+  };
+
+  const handleAddFeedback = async (newItem: Omit<SiteFeedback, 'id' | 'createdAt'>) => {
+    const existsInFirestore =
+      firestoreSites.some((s) => s.id === newItem.siteId) ||
+      adminAllSites.some((s) => s.id === newItem.siteId);
+
+    if (isFirebaseConfigured && existsInFirestore) {
       await addFeedbackToFirestore(newItem);
       return;
     }
@@ -512,6 +616,64 @@ export default function App() {
         ...prev,
         [newItem.siteId]: [entry, ...existing],
       };
+    });
+  };
+
+  const handleUpdateFeedback = async (
+    feedbackId: string,
+    input: {
+      playerName: string;
+      playerGrade?: string;
+      rating: number;
+      comment: string;
+    }
+  ) => {
+    if (!isAdminAuthorized) return;
+    const isFirestoreFb = Object.values(firestoreFeedbacks).some((list) =>
+      list.some((fb) => fb.id === feedbackId)
+    );
+
+    if (isFirebaseConfigured && isFirestoreFb) {
+      await updateFeedbackInFirestore(feedbackId, input);
+      return;
+    }
+
+    setLocalDemoFeedbacks((prev) => {
+      const next: Record<string, SiteFeedback[]> = {};
+      for (const [sId, list] of Object.entries(prev)) {
+        next[sId] = list.map((fb) =>
+          fb.id === feedbackId
+            ? {
+                ...fb,
+                playerName: input.playerName,
+                playerGrade: input.playerGrade?.trim() || undefined,
+                rating: input.rating,
+                comment: input.comment,
+              }
+            : fb
+        );
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteFeedback = async (feedbackId: string) => {
+    if (!isAdminAuthorized) return;
+    const isFirestoreFb = Object.values(firestoreFeedbacks).some((list) =>
+      list.some((fb) => fb.id === feedbackId)
+    );
+
+    if (isFirebaseConfigured && isFirestoreFb) {
+      await deleteFeedbackFromFirestore(feedbackId);
+      return;
+    }
+
+    setLocalDemoFeedbacks((prev) => {
+      const next: Record<string, SiteFeedback[]> = {};
+      for (const [sId, list] of Object.entries(prev)) {
+        next[sId] = list.filter((fb) => fb.id !== feedbackId);
+      }
+      return next;
     });
   };
 
@@ -818,6 +980,9 @@ export default function App() {
             onRetryLoad={handleRetryFirestoreLoad}
             onOpenAdmin={isAdminAuthorized ? () => setIsAdminOpen(true) : undefined}
             onOpenGuide={setGuideSectionId}
+            isAdminAuthorized={isAdminAuthorized}
+            adminAllSites={adminAllSites}
+            onOpenSiteManager={isAdminAuthorized ? handleOpenSiteManager : undefined}
           />
         ) : activePage === 'generator' ? (
           <GamePromptGeneratorPage
@@ -1083,6 +1248,12 @@ export default function App() {
                         feedbackCount={siteFeedbacks.length}
                         averageRating={avg}
                         onOpen={setActiveSite}
+                        isAdminMode={isAdminAuthorized}
+                        onManageSite={
+                          isAdminAuthorized
+                            ? (s) => handleOpenSiteManager(s, 'details')
+                            : undefined
+                        }
                       />
                     );
                   })}
@@ -1242,11 +1413,15 @@ export default function App() {
 
       {/* מודאל מסך הקדמה + פתיחת Google Site בלשונית חדשה + משובים */}
       <SiteShowcaseModal
-        site={activeSite}
-        feedbacks={activeSite ? feedbackBySite[activeSite.id] || [] : []}
+        site={resolvedActiveSite}
+        feedbacks={resolvedActiveSite ? feedbackBySite[resolvedActiveSite.id] || [] : []}
         onAddFeedback={handleAddFeedback}
         onClose={() => setActiveSite(null)}
         onOpenGuide={setGuideSectionId}
+        isAdminAuthorized={isAdminAuthorized}
+        onManageSite={isAdminAuthorized ? handleOpenSiteManager : undefined}
+        onUpdateFeedback={isAdminAuthorized ? handleUpdateFeedback : undefined}
+        onDeleteFeedback={isAdminAuthorized ? handleDeleteFeedback : undefined}
       />
 
       {/* מודאל הגשת אתר Google Sites חדש לתלמידים */}
@@ -1286,6 +1461,28 @@ export default function App() {
           onSignOut={handleGoogleSignOut}
           onOpenGuide={setGuideSectionId}
           initialTab={adminInitialTab}
+          onOpenSiteManager={handleOpenSiteManager}
+          adminRefreshNonce={adminRefreshNonce}
+        />
+      )}
+
+      {/* חלון ניהול ישיר של כרטיסיית פרסום, תמונה מהמחשב ומשובים */}
+      {isAdminAuthorized && (
+        <SiteAdminEditModal
+          isOpen={siteManagerState.isOpen}
+          site={resolvedManagedSite}
+          feedbacks={
+            resolvedManagedSite ? feedbackBySite[resolvedManagedSite.id] || [] : []
+          }
+          initialTab={siteManagerState.initialTab}
+          onClose={() =>
+            setSiteManagerState((prev) => ({ ...prev, isOpen: false }))
+          }
+          onSaveSite={handleAdminSaveSite}
+          onDeleteSite={handleAdminDeleteSite}
+          onAddFeedback={handleAddFeedback}
+          onUpdateFeedback={handleUpdateFeedback}
+          onDeleteFeedback={handleDeleteFeedback}
         />
       )}
 

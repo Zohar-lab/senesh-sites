@@ -79,7 +79,7 @@ service cloud.firestore {
         && data.status is string && data.status in ['מאושר', 'ממתין', 'נדחה']
         && (!('tags' in data) || (
           data.tags is list
-          && data.tags.size() <= 11
+          && data.tags.size() <= 16
           && data.tags.hasOnly([
             'משחקים',
             'חדר בריחה',
@@ -88,6 +88,11 @@ service cloud.firestore {
             'מצגת נושא',
             'כרזה ומידע',
             'מיני-מוזיאון',
+            'מדעים',
+            'שפה',
+            'אנגלית',
+            'מפתח הלב',
+            'מתמטיקה ד׳–ו׳',
             'חקר ומדע',
             'חברה וקהילה',
             'מועצת תלמידים',

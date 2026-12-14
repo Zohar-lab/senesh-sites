@@ -51,7 +51,7 @@
         },
         "tags": {
           "type": "array",
-          "description": "Up to 11 official portal tags assigned to the student site."
+          "description": "Up to 16 official portal tags assigned to the student site."
         },
         "isFeatured": {
           "type": "boolean",

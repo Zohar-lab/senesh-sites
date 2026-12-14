@@ -1,17 +1,23 @@
 import React from 'react';
 import {
   BookOpenText,
+  Calculator,
   Compass,
   Cpu,
   ExternalLink,
+  FlaskConical,
   Gamepad2,
   Globe,
+  HeartHandshake,
   HelpCircle,
   KeyRound,
   Landmark,
+  Languages,
   LayoutGrid,
   Megaphone,
+  PenTool,
   Presentation,
+  Settings2,
   Star,
   Users,
 } from 'lucide-react';
@@ -23,6 +29,8 @@ interface SiteCardProps {
   feedbackCount?: number;
   averageRating?: number | null;
   onOpen: (site: StudentSiteItem) => void;
+  isAdminMode?: boolean;
+  onManageSite?: (site: StudentSiteItem) => void;
 }
 
 interface TagStyle {
@@ -91,6 +99,46 @@ function getTagStyle(tag: string): TagStyle {
         bottomAccent: 'bg-teal-400',
         icon: <Landmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
       };
+    case 'מדעים':
+      return {
+        badgeBg: 'bg-emerald-500',
+        badgeText: 'text-white',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#10b981]',
+        bottomAccent: 'bg-emerald-500',
+        icon: <FlaskConical className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'שפה':
+      return {
+        badgeBg: 'bg-indigo-500',
+        badgeText: 'text-white',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#6366f1]',
+        bottomAccent: 'bg-indigo-500',
+        icon: <PenTool className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'אנגלית':
+      return {
+        badgeBg: 'bg-sky-600',
+        badgeText: 'text-white',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#0284c7]',
+        bottomAccent: 'bg-sky-600',
+        icon: <Languages className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'מפתח הלב':
+      return {
+        badgeBg: 'bg-rose-500',
+        badgeText: 'text-white',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#f43f5e]',
+        bottomAccent: 'bg-rose-500',
+        icon: <HeartHandshake className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'מתמטיקה ד׳–ו׳':
+      return {
+        badgeBg: 'bg-orange-500',
+        badgeText: 'text-white',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#f97316]',
+        bottomAccent: 'bg-orange-500',
+        icon: <Calculator className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
     case 'חקר ומדע':
       return {
         badgeBg: 'bg-lime-400',
@@ -139,6 +187,8 @@ export const SiteCard: React.FC<SiteCardProps> = ({
   feedbackCount = 0,
   averageRating = null,
   onOpen,
+  isAdminMode = false,
+  onManageSite,
 }) => {
   const primaryTag = site.tags[0] || site.category || 'כרזה ומידע';
   const tagStyle = getTagStyle(primaryTag);
@@ -172,12 +222,25 @@ export const SiteCard: React.FC<SiteCardProps> = ({
           <span className="whitespace-nowrap">{primaryTag}</span>
         </div>
 
-        {site.isFeatured && (
-          <div className="absolute top-3 end-3 inline-flex items-center gap-1 px-2 py-1 rounded-md border-2 border-slate-950 bg-white text-slate-950 shadow-[2px_2px_0px_#020617] text-[11px] font-black">
-            <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" aria-hidden="true" />
-            <span>נבחר</span>
-          </div>
-        )}
+        <div className="absolute top-3 end-3 flex items-center gap-1.5">
+          {isAdminMode && site.status !== 'מאושר' && (
+            <div
+              className={`inline-flex items-center px-2 py-1 rounded-md border-2 border-slate-950 shadow-[2px_2px_0px_#020617] text-[11px] font-black ${
+                site.status === 'ממתין'
+                  ? 'bg-amber-300 text-slate-950'
+                  : 'bg-rose-600 text-white'
+              }`}
+            >
+              {site.status === 'ממתין' ? 'ממתין לאישור' : 'נדחה'}
+            </div>
+          )}
+          {site.isFeatured && (
+            <div className="inline-flex items-center gap-1 px-2 py-1 rounded-md border-2 border-slate-950 bg-white text-slate-950 shadow-[2px_2px_0px_#020617] text-[11px] font-black">
+              <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" aria-hidden="true" />
+              <span>נבחר</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* גוף הכרטיס */}
@@ -210,17 +273,35 @@ export const SiteCard: React.FC<SiteCardProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpen(site);
-            }}
-            className="w-full min-h-11 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border-2 border-slate-950 bg-slate-950 text-lime-300 text-sm font-extrabold shadow-[2px_2px_0px_#06b6d4] hover:bg-lime-400 hover:text-slate-950 active:translate-y-0.5 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          >
-            <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>כניסה להקדמה ולאתר</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(site);
+              }}
+              className="flex-1 min-h-11 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border-2 border-slate-950 bg-slate-950 text-lime-300 text-sm font-extrabold shadow-[2px_2px_0px_#06b6d4] hover:bg-lime-400 hover:text-slate-950 active:translate-y-0.5 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>כניסה להקדמה ולאתר</span>
+            </button>
+
+            {isAdminMode && onManageSite && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onManageSite(site);
+                }}
+                aria-label={`ניהול ועריכת הכרטיסייה ${site.title}`}
+                title="עריכת פרטי כרטיסייה, תמונה ומשובים"
+                className="min-h-11 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border-2 border-slate-950 bg-amber-300 hover:bg-amber-200 text-slate-950 text-xs font-black shadow-[2px_2px_0px_#020617] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Settings2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>ניהול</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
