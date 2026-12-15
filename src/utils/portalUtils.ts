@@ -128,8 +128,50 @@ export function normalizeHttpUrl(rawUrl?: string): string {
   return '';
 }
 
+const PORTAL_PLAY_ID_REGEX = /^[a-zA-Z0-9_-]{3,128}$/;
+
 /**
- * בדיקה וחילוץ מידע מקישור Google Sites של תלמיד, כולל זיהוי קישורי עריכה שגויים (/edit)
+ * חילוץ מזהה תוצר אינטראקטיבי המתארח בפורטל מתוך קישור #/play/<id> או /play/<id>
+ */
+export function extractPortalGeneratedSiteId(rawUrl?: string): string | null {
+  const cleaned = (rawUrl || '').trim();
+  if (!cleaned) return null;
+
+  const hashMatch = cleaned.match(/#\/?play\/([a-zA-Z0-9_-]{3,128})(?:[/?#]|$)/i);
+  if (hashMatch?.[1] && PORTAL_PLAY_ID_REGEX.test(hashMatch[1])) {
+    return hashMatch[1];
+  }
+
+  try {
+    const normalized = /^https?:\/\//i.test(cleaned)
+      ? cleaned
+      : `https://${cleaned}`;
+    const parsed = new URL(normalized);
+    const pathMatch = parsed.pathname.match(/\/play\/([a-zA-Z0-9_-]{3,128})\/?$/i);
+    if (pathMatch?.[1] && PORTAL_PLAY_ID_REGEX.test(pathMatch[1])) {
+      return pathMatch[1];
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * בניית כתובת HTTPS מלאה להפעלת תוצר אינטראקטיבי בתוך הפורטל
+ */
+export function buildPortalPlayUrl(generatedSiteId: string): string {
+  const cleanId = generatedSiteId.trim();
+  if (typeof window === 'undefined') {
+    return `https://senesh-portal.local/#/play/${cleanId}`;
+  }
+  const cleanPath = window.location.pathname || '/';
+  return `${window.location.origin}${cleanPath}#/play/${cleanId}`;
+}
+
+/**
+ * בדיקה וחילוץ מידע מקישור אתר של תלמיד (Google Sites או תוצר אינטראקטיבי בפורטל), כולל זיהוי קישורי עריכה שגויים (/edit)
  * והבחנה בין כתובת ציבורית (/view/) לבין כתובת ארגונית (/edu-haifa.org.il/).
  */
 export function inspectGoogleSiteUrl(
@@ -179,6 +221,19 @@ export function inspectGoogleSiteUrl(
 
   const host = parsed.hostname.toLowerCase();
   const path = parsed.pathname.toLowerCase();
+  const portalGeneratedId = extractPortalGeneratedSiteId(normalizedUrl);
+
+  if (portalGeneratedId && !requireGoogleSites) {
+    return {
+      isValid: true,
+      isGoogleSites: false,
+      isEditLink: false,
+      isOrgScopedUrl: false,
+      normalizedUrl,
+      domainLabel: 'תוצר אינטראקטיבי בפורטל',
+    };
+  }
+
   const isGoogleSitesHost = host === 'sites.google.com' || host.endsWith('.sites.google.com');
 
   const isDriveOrDocs =

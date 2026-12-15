@@ -12,6 +12,7 @@ import {
   Gamepad2,
   Globe,
   LogOut,
+  Play,
   PlusCircle,
   Sparkles,
   Wand2,
@@ -20,6 +21,7 @@ import {
 import { getCreationTrackConfig } from '../data/magicGeneratorConfig';
 import { isFirebaseConfigured } from '../services/firebaseApp';
 import { SavedGamePromptItem, StudentSiteItem } from '../types/portal';
+import { extractPortalGeneratedSiteId } from '../utils/portalUtils';
 import {
   buildStudentProducedSites,
   getStudentSiteStatusMeta,
@@ -40,6 +42,7 @@ interface StudentLibraryModalProps {
   userOwnedSites: StudentSiteItem[];
   approvedSites: StudentSiteItem[];
   onOpenSiteInPortal: (site: StudentSiteItem) => void;
+  onPlayPortalSite?: (generatedSiteId: string, site?: StudentSiteItem) => void;
   onOpenPromptInGenerator: (prompt: SavedGamePromptItem) => void;
   onOpenNewGenerator: () => void;
   onOpenSubmitSite: () => void;
@@ -73,6 +76,7 @@ export const StudentLibraryModal: React.FC<StudentLibraryModalProps> = ({
   userOwnedSites,
   approvedSites,
   onOpenSiteInPortal,
+  onPlayPortalSite,
   onOpenPromptInGenerator,
   onOpenNewGenerator,
   onOpenSubmitSite,
@@ -444,6 +448,25 @@ export const StudentLibraryModal: React.FC<StudentLibraryModalProps> = ({
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {(() => {
+                                const portalGenId = extractPortalGeneratedSiteId(entry.siteUrl);
+                                if (portalGenId && onPlayPortalSite) {
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onClose();
+                                        onPlayPortalSite(portalGenId, entry.portalSite);
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-xs cursor-pointer"
+                                    >
+                                      <Play className="w-3.5 h-3.5 fill-slate-950" aria-hidden="true" />
+                                      <span>הפעל אתר בפורטל</span>
+                                    </button>
+                                  );
+                                }
+                                return null;
+                              })()}
                               {entry.portalSite && (
                                 <button
                                   type="button"
@@ -451,13 +474,13 @@ export const StudentLibraryModal: React.FC<StudentLibraryModalProps> = ({
                                     onClose();
                                     onOpenSiteInPortal(entry.portalSite!);
                                   }}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-xs cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-lime-300 border border-slate-700 font-black text-xs cursor-pointer"
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>צפה באתר בפורטל</span>
+                                  <span>צפה בכרטיסייה ומשובים</span>
                                 </button>
                               )}
-                              {entry.siteUrl && (
+                              {entry.siteUrl && !extractPortalGeneratedSiteId(entry.siteUrl) && (
                                 <a
                                   href={entry.siteUrl}
                                   target="_blank"
@@ -617,16 +640,34 @@ export const StudentLibraryModal: React.FC<StudentLibraryModalProps> = ({
 
                             {match.siteUrl && (
                               <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                                <a
-                                  href={match.siteUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                <span
                                   dir="ltr"
-                                  className="text-xs font-mono text-cyan-300 hover:underline truncate max-w-full"
+                                  className="text-xs font-mono text-cyan-300 truncate max-w-full"
                                 >
-                                  {match.siteUrl}
-                                </a>
+                                  {extractPortalGeneratedSiteId(match.siteUrl)
+                                    ? `#/play/${extractPortalGeneratedSiteId(match.siteUrl)}`
+                                    : match.siteUrl}
+                                </span>
                                 <div className="flex flex-wrap items-center gap-2">
+                                  {(() => {
+                                    const portalGenId = extractPortalGeneratedSiteId(match.siteUrl);
+                                    if (portalGenId && onPlayPortalSite) {
+                                      return (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            onClose();
+                                            onPlayPortalSite(portalGenId, match.portalSite);
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-xs cursor-pointer"
+                                        >
+                                          <Play className="w-3 h-3 fill-slate-950" aria-hidden="true" />
+                                          <span>הפעל בפורטל</span>
+                                        </button>
+                                      );
+                                    }
+                                    return null;
+                                  })()}
                                   {match.portalSite && (
                                     <button
                                       type="button"
@@ -634,20 +675,22 @@ export const StudentLibraryModal: React.FC<StudentLibraryModalProps> = ({
                                         onClose();
                                         onOpenSiteInPortal(match.portalSite!);
                                       }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-xs cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-lime-300 border border-slate-700 font-black text-xs cursor-pointer"
                                     >
-                                      <span>צפה באתר בפורטל</span>
+                                      <span>כרטיסייה ומשובים</span>
                                     </button>
                                   )}
-                                  <a
-                                    href={match.siteUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 text-cyan-300 border border-cyan-400/50 text-xs font-black"
-                                  >
-                                    <span>פתח אתר</span>
-                                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                  </a>
+                                  {!extractPortalGeneratedSiteId(match.siteUrl) && (
+                                    <a
+                                      href={match.siteUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 text-cyan-300 border border-cyan-400/50 text-xs font-black"
+                                    >
+                                      <span>פתח אתר</span>
+                                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                    </a>
+                                  )}
                                 </div>
                               </div>
                             )}

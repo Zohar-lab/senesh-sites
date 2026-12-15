@@ -20,7 +20,7 @@ export type TagFilter = 'הכל' | SiteTag;
 
 export type SiteSortMode = 'tag-order' | 'newest' | 'featured' | 'title-az';
 
-export type PortalPage = 'home' | 'sites' | 'generator';
+export type PortalPage = 'home' | 'sites' | 'generator' | 'play';
 
 export type GradeFilter = 'כל השכבות' | "א'-ב'" | "ג'-ד'" | "ה'-ו'";
 
@@ -146,3 +146,22 @@ export interface SavedGamePromptItem {
   updatedAt: string;
   storageScope?: 'cloud' | 'local';
 }
+
+export interface GeneratedSiteItem {
+  id: string;
+  title: string;
+  creationType: MagicCreationType | string;
+  grade: string;
+  creatorFirstName: string;
+  htmlContent: string;
+  promptNotes?: string;
+  sourcePromptId: string;
+  linkedGameId: string;
+  status: SiteStatus;
+  ownerUid?: string;
+  generatedByUid: string;
+  generatedByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+

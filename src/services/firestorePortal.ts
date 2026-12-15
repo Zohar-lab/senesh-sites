@@ -13,12 +13,14 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { detectCreationTypeFromText } from '../data/magicGeneratorConfig';
 import { DEMO_SITES } from '../data/mockSites';
 import {
   AuthorizedEditor,
   GamePromptWizardState,
+  GeneratedSiteItem,
   MagicCreationType,
   PresentationFocus,
   PromptProductionStatus,
@@ -1312,4 +1314,231 @@ export async function deleteGamePromptInFirestore(promptId: string): Promise<voi
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// =====================================================================
+// אתרים אינטראקטיביים שהופקו בפורטל (/generated_sites)
+// =====================================================================
+
+function docToGeneratedSiteItem(
+  id: string,
+  data: Record<string, unknown>
+): GeneratedSiteItem {
+  return {
+    id,
+    title: typeof data.title === 'string' ? data.title : 'יצירה אינטראקטיבית',
+    creationType: typeof data.creationType === 'string' ? data.creationType : 'game',
+    grade: typeof data.grade === 'string' ? data.grade : "ג'-ד'",
+    creatorFirstName:
+      typeof data.creatorFirstName === 'string' ? data.creatorFirstName : 'תלמיד',
+    htmlContent: typeof data.htmlContent === 'string' ? data.htmlContent : '',
+    promptNotes: typeof data.promptNotes === 'string' ? data.promptNotes : undefined,
+    sourcePromptId: typeof data.sourcePromptId === 'string' ? data.sourcePromptId : '',
+    linkedGameId: typeof data.linkedGameId === 'string' ? data.linkedGameId : '',
+    status: normalizeStatus(typeof data.status === 'string' ? data.status : 'ממתין'),
+    ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
+    generatedByUid: typeof data.generatedByUid === 'string' ? data.generatedByUid : '',
+    generatedByEmail: typeof data.generatedByEmail === 'string' ? data.generatedByEmail : '',
+    createdAt: timestampToIso(data.createdAt),
+    updatedAt: timestampToIso(data.updatedAt || data.createdAt),
+  };
+}
+
+export async function getGeneratedSiteById(
+  generatedSiteId: string
+): Promise<GeneratedSiteItem | null> {
+  const cleanId = (generatedSiteId || '').trim();
+  if (!cleanId || !VALID_ID_REGEX.test(cleanId)) {
+    return null;
+  }
+  const path = `generated_sites/${cleanId}`;
+  try {
+    const snap = await getDoc(doc(requireDb(), 'generated_sites', cleanId));
+    if (!snap.exists()) return null;
+    return docToGeneratedSiteItem(snap.id, snap.data() as Record<string, unknown>);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export interface SaveGeneratedSiteBundleInput {
+  generatedSiteId: string;
+  isExistingGeneratedSite: boolean;
+  linkedGameId: string;
+  existingLinkedGame: StudentSiteItem | null;
+  sourcePrompt: SavedGamePromptItem;
+  title: string;
+  description: string;
+  creatorNote: string;
+  tags: SiteTag[];
+  imageUrl: string;
+  playUrl: string;
+  htmlContent: string;
+  promptNotes?: string;
+  generatedByUid: string;
+  generatedByEmail: string;
+}
+
+/**
+ * שמירה אטומית (Batch) של אתר אינטראקטיבי שהופק + יצירה/עדכון בשלב 2 ("ממתין") + עדכון הפרומפט בשלב 1 ("הופק")
+ */
+export async function saveGeneratedSiteBundleInFirestore(
+  input: SaveGeneratedSiteBundleInput
+): Promise<{ generatedSiteId: string; linkedGameId: string }> {
+  const firestore = requireDb();
+  const {
+    generatedSiteId,
+    isExistingGeneratedSite,
+    linkedGameId,
+    existingLinkedGame,
+    sourcePrompt,
+  } = input;
+
+  if (!VALID_ID_REGEX.test(generatedSiteId) || !VALID_ID_REGEX.test(linkedGameId)) {
+    throw new Error('מזהי מסמך לא תקינים לשמירת התוצר.');
+  }
+  if (!VALID_ID_REGEX.test(sourcePrompt.id)) {
+    throw new Error('מזהה פרומפט לא תקין.');
+  }
+
+  const creatorFirstName =
+    sanitizeStudentDisplayName(sourcePrompt.creatorFirstName || '').slice(0, 35) || 'תלמיד';
+  const grade = (sourcePrompt.className || "ג'-ד'").trim().slice(0, 30) || "ג'-ד'";
+  const creationType = (
+    sourcePrompt.creationType ||
+    sourcePrompt.wizardState?.creationType ||
+    'game'
+  )
+    .toString()
+    .slice(0, 30);
+
+  const sanitizedGame = sanitizeSiteInput(
+    {
+      title: input.title,
+      creators: [creatorFirstName],
+      creatorNote: input.creatorNote,
+      grade,
+      category: input.tags[0] || 'משחקים',
+      tags: input.tags,
+      isFeatured: existingLinkedGame ? existingLinkedGame.isFeatured : false,
+      description: input.description,
+      siteUrl: input.playUrl,
+      imageUrl: input.imageUrl,
+      status: 'ממתין',
+    },
+    { forcedStatus: 'ממתין', requireGoogleSites: false }
+  );
+
+  const batch = writeBatch(firestore);
+  const genRef = doc(firestore, 'generated_sites', generatedSiteId);
+  const gameRef = doc(firestore, 'games', linkedGameId);
+  const promptRef = doc(firestore, 'game_prompts', sourcePrompt.id);
+
+  const cleanOwnerUid = (sourcePrompt.ownerUid || '').trim().slice(0, 128);
+  const cleanPromptNotes = (input.promptNotes || '').trim().slice(0, 600);
+
+  if (isExistingGeneratedSite) {
+    const genUpdate: Record<string, unknown> = {
+      title: sanitizedGame.title,
+      creationType,
+      grade,
+      creatorFirstName,
+      htmlContent: input.htmlContent,
+      linkedGameId,
+      status: 'ממתין',
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanPromptNotes) {
+      genUpdate.promptNotes = cleanPromptNotes;
+    }
+    batch.update(genRef, genUpdate);
+  } else {
+    const genCreate: Record<string, unknown> = {
+      title: sanitizedGame.title,
+      creationType,
+      grade,
+      creatorFirstName,
+      htmlContent: input.htmlContent,
+      promptNotes: cleanPromptNotes,
+      sourcePromptId: sourcePrompt.id,
+      linkedGameId,
+      status: 'ממתין',
+      generatedByUid: input.generatedByUid.trim().slice(0, 128),
+      generatedByEmail: input.generatedByEmail.trim().toLowerCase().slice(0, 120),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanOwnerUid) {
+      genCreate.ownerUid = cleanOwnerUid;
+    }
+    batch.set(genRef, genCreate);
+  }
+
+  if (existingLinkedGame) {
+    batch.update(gameRef, {
+      ...sanitizedGame,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    const gameCreate: Record<string, unknown> = {
+      ...sanitizedGame,
+      sourcePromptId: sourcePrompt.id,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanOwnerUid) {
+      gameCreate.ownerUid = cleanOwnerUid;
+    }
+    batch.set(gameRef, gameCreate);
+  }
+
+  batch.update(promptRef, {
+    gameName: sanitizedGame.title,
+    productionStatus: 'הופק',
+    createdSiteUrl: sanitizedGame.gameUrl,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return { generatedSiteId, linkedGameId };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `generated_sites/${generatedSiteId}`);
+  }
+}
+
+export async function syncGeneratedSiteStatusInFirestore(
+  generatedSiteId: string,
+  nextStatus: SiteStatus
+): Promise<void> {
+  const cleanId = (generatedSiteId || '').trim();
+  if (!cleanId || !VALID_ID_REGEX.test(cleanId)) return;
+
+  const path = `generated_sites/${cleanId}`;
+  try {
+    const ref = doc(requireDb(), 'generated_sites', cleanId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    await updateDoc(ref, {
+      status: normalizeStatus(nextStatus),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGeneratedSiteInFirestore(
+  generatedSiteId: string
+): Promise<void> {
+  const cleanId = (generatedSiteId || '').trim();
+  if (!cleanId || !VALID_ID_REGEX.test(cleanId)) return;
+
+  const path = `generated_sites/${cleanId}`;
+  try {
+    await deleteDoc(doc(requireDb(), 'generated_sites', cleanId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

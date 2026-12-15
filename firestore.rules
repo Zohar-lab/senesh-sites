@@ -208,6 +208,33 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGeneratedSite(data) {
+      return data.keys().hasAll([
+          'title', 'creationType', 'grade', 'creatorFirstName', 'htmlContent',
+          'sourcePromptId', 'linkedGameId', 'status', 'generatedByUid',
+          'generatedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'creationType', 'grade', 'creatorFirstName', 'htmlContent',
+          'promptNotes', 'sourcePromptId', 'linkedGameId', 'status', 'ownerUid',
+          'generatedByUid', 'generatedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.creationType is string && data.creationType.size() >= 1 && data.creationType.size() <= 30
+        && data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 30
+        && isSafeDisplayName(data.creatorFirstName)
+        && data.htmlContent is string && data.htmlContent.size() >= 50 && data.htmlContent.size() <= 250000
+        && (!('promptNotes' in data) || (data.promptNotes is string && data.promptNotes.size() <= 600))
+        && isValidId(data.sourcePromptId)
+        && isValidId(data.linkedGameId)
+        && data.status is string && data.status in ['ממתין', 'מאושר', 'נדחה']
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() <= 128))
+        && data.generatedByUid is string && data.generatedByUid.size() >= 1 && data.generatedByUid.size() <= 128
+        && data.generatedByEmail is string && data.generatedByEmail.size() >= 5 && data.generatedByEmail.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Startup connection check document
@@ -358,6 +385,42 @@ service cloud.firestore {
 
       allow delete: if isValidId(promptId)
         && ((isVerifiedUser() && existing().ownerUid == request.auth.uid) || isAuthorizedEditor());
+    }
+
+    // Portal-hosted interactive HTML5 sites generated from student prompts
+    match /generated_sites/{generatedSiteId} {
+      allow get: if isValidId(generatedSiteId) && (
+        existing().status == 'מאושר'
+        || (isVerifiedUser() && 'ownerUid' in existing() && existing().ownerUid != '' && existing().ownerUid == request.auth.uid)
+        || isAuthorizedEditor()
+      );
+
+      allow list: if (isVerifiedUser() && resource.data.ownerUid == request.auth.uid)
+        || isSuperAdmin()
+        || isAuthorizedEditor();
+
+      allow create: if isValidId(generatedSiteId)
+        && isAuthorizedEditor()
+        && isValidGeneratedSite(incoming())
+        && incoming().generatedByUid == request.auth.uid
+        && incoming().generatedByEmail.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(generatedSiteId)
+        && isAuthorizedEditor()
+        && isValidGeneratedSite(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().sourcePromptId == existing().sourcePromptId
+        && incoming().generatedByUid == existing().generatedByUid
+        && incoming().generatedByEmail == existing().generatedByEmail
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'creationType', 'grade', 'creatorFirstName', 'htmlContent',
+          'promptNotes', 'linkedGameId', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(generatedSiteId) && isAuthorizedEditor();
     }
   }
 }

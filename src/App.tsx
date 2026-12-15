@@ -26,6 +26,7 @@ import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { GamePromptGeneratorPage } from './components/GamePromptGeneratorPage';
 import { GuideInfoButton } from './components/GuideInfoButton';
 import { PortalGuideModal } from './components/PortalGuideModal';
+import { PortalSitePlayer } from './components/PortalSitePlayer';
 import {
   SiteAdminEditModal,
   SiteAdminSavePayload,
@@ -43,6 +44,7 @@ import {
   checkEditorAuthorization,
   createSiteInFirestore,
   deleteFeedbackFromFirestore,
+  deleteGeneratedSiteInFirestore,
   deleteSiteInFirestore,
   subscribeAllPromptsForAdmin,
   subscribeAllSitesForAdmin,
@@ -50,6 +52,7 @@ import {
   subscribeFeedbacks,
   subscribeUserOwnedSites,
   subscribeUserPrompts,
+  syncGeneratedSiteStatusInFirestore,
   updateFeedbackInFirestore,
   updateSiteInFirestore,
 } from './services/firestorePortal';
@@ -65,9 +68,14 @@ import {
   PortalPage,
   SavedGamePromptItem,
   SiteFeedback,
+  SiteStatus,
   StudentSiteItem,
 } from './types/portal';
-import { sanitizeStudentDisplayName, sortSites } from './utils/portalUtils';
+import {
+  extractPortalGeneratedSiteId,
+  sanitizeStudentDisplayName,
+  sortSites,
+} from './utils/portalUtils';
 
 interface AdminPopupAlert {
   id: string;
@@ -77,16 +85,21 @@ interface AdminPopupAlert {
   targetTab: 'sites' | 'prompts';
 }
 
-function resolvePageFromHash(): PortalPage {
-  if (typeof window === 'undefined') return 'home';
-  const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-  if (hash === 'sites' || hash.startsWith('sites/')) {
-    return 'sites';
+function resolveRouteFromHash(): { page: PortalPage; playSiteId: string | null } {
+  if (typeof window === 'undefined') return { page: 'home', playSiteId: null };
+  const rawHash = window.location.hash.replace(/^#\/?/, '');
+  const lower = rawHash.toLowerCase();
+  if (lower === 'sites' || lower.startsWith('sites/')) {
+    return { page: 'sites', playSiteId: null };
   }
-  if (hash === 'generator' || hash.startsWith('generator/')) {
-    return 'generator';
+  if (lower === 'generator' || lower.startsWith('generator/')) {
+    return { page: 'generator', playSiteId: null };
   }
-  return 'home';
+  const playMatch = rawHash.match(/^play\/([a-zA-Z0-9_-]{3,128})(?:[/?#]|$)/i);
+  if (playMatch?.[1]) {
+    return { page: 'play', playSiteId: playMatch[1] };
+  }
+  return { page: 'home', playSiteId: null };
 }
 
 function formatFirestoreLoadError(err: unknown): string {
@@ -113,7 +126,13 @@ function formatFirestoreLoadError(err: unknown): string {
 }
 
 export default function App() {
-  const [activePage, setActivePage] = useState<PortalPage>(() => resolvePageFromHash());
+  const initialRoute = resolveRouteFromHash();
+  const [activePage, setActivePage] = useState<PortalPage>(initialRoute.page);
+  const [playSiteId, setPlaySiteId] = useState<string | null>(initialRoute.playSiteId);
+  const [activePlayerState, setActivePlayerState] = useState<{
+    generatedSiteId: string;
+    linkedSite: StudentSiteItem | null;
+  } | null>(null);
 
   const [firestoreSites, setFirestoreSites] = useState<StudentSiteItem[]>([]);
   const [hasLoadedFirestore, setHasLoadedFirestore] = useState<boolean>(false);
@@ -165,7 +184,9 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
-      setActivePage(resolvePageFromHash());
+      const next = resolveRouteFromHash();
+      setActivePage(next.page);
+      setPlaySiteId(next.playSiteId);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -174,6 +195,9 @@ export default function App() {
   const navigateTo = (page: PortalPage, sectionAnchor?: string) => {
     setIsMobileMenuOpen(false);
     setActivePage(page);
+    if (page !== 'play') {
+      setPlaySiteId(null);
+    }
     if (page === 'sites' || page === 'generator') {
       window.location.hash = page;
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -558,6 +582,22 @@ export default function App() {
           existingSite ? existingSite.id : undefined
         );
       }
+
+      const linkedGenId =
+        extractPortalGeneratedSiteId(payload.siteUrl) ||
+        extractPortalGeneratedSiteId(existingSite?.siteUrl);
+      if (linkedGenId) {
+        const nextStatus: SiteStatus =
+          payload.status === 'מאושר' || payload.status === 'נדחה'
+            ? payload.status
+            : 'ממתין';
+        try {
+          await syncGeneratedSiteStatusInFirestore(linkedGenId, nextStatus);
+        } catch {
+          // ממשיכים גם אם המסמך המקושר הוסר ידנית
+        }
+      }
+
       setAdminRefreshNonce((prev) => prev + 1);
       return;
     }
@@ -585,6 +625,14 @@ export default function App() {
         firestoreSites.some((s) => s.id === site.id);
       if (existsInFirestore) {
         await deleteSiteInFirestore(site.id);
+        const linkedGenId = extractPortalGeneratedSiteId(site.siteUrl);
+        if (linkedGenId) {
+          try {
+            await deleteGeneratedSiteInFirestore(linkedGenId);
+          } catch {
+            // ממשיכים גם אם המסמך המקושר כבר נמחק
+          }
+        }
         setAdminRefreshNonce((prev) => prev + 1);
       }
     }
@@ -593,6 +641,24 @@ export default function App() {
     if (activeSite?.id === site.id) {
       setActiveSite(null);
     }
+  };
+
+  const findLinkedSiteForGeneratedId = (generatedSiteId: string): StudentSiteItem | null => {
+    const pool = [...adminAllSites, ...sites, ...userOwnedSites];
+    return (
+      pool.find((s) => extractPortalGeneratedSiteId(s.siteUrl) === generatedSiteId) || null
+    );
+  };
+
+  const handlePlayPortalSite = (
+    generatedSiteId: string,
+    site?: StudentSiteItem | null
+  ) => {
+    const resolvedLinked = site || findLinkedSiteForGeneratedId(generatedSiteId);
+    setActivePlayerState({
+      generatedSiteId,
+      linkedSite: resolvedLinked,
+    });
   };
 
   const handleAddFeedback = async (newItem: Omit<SiteFeedback, 'id' | 'createdAt'>) => {
@@ -999,6 +1065,20 @@ export default function App() {
             onOpenSiteInPortal={setActiveSite}
             initialPromptToLoad={promptToLoadInGenerator}
             onConsumedInitialPrompt={() => setPromptToLoadInGenerator(null)}
+          />
+        ) : activePage === 'play' && playSiteId ? (
+          <PortalSitePlayer
+            generatedSiteId={playSiteId}
+            mode="page"
+            linkedSite={findLinkedSiteForGeneratedId(playSiteId)}
+            isAdminAuthorized={isAdminAuthorized}
+            onBack={() => navigateTo('sites')}
+            onOpenFeedback={(linked) => setActiveSite(linked)}
+            onManageSite={
+              isAdminAuthorized
+                ? (linked) => handleOpenSiteManager(linked, 'details')
+                : undefined
+            }
           />
         ) : (
           <>
@@ -1411,7 +1491,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* מודאל מסך הקדמה + פתיחת Google Site בלשונית חדשה + משובים */}
+      {/* מודאל מסך הקדמה + הפעלה בפורטל / Google Sites + משובים */}
       <SiteShowcaseModal
         site={resolvedActiveSite}
         feedbacks={resolvedActiveSite ? feedbackBySite[resolvedActiveSite.id] || [] : []}
@@ -1422,7 +1502,34 @@ export default function App() {
         onManageSite={isAdminAuthorized ? handleOpenSiteManager : undefined}
         onUpdateFeedback={isAdminAuthorized ? handleUpdateFeedback : undefined}
         onDeleteFeedback={isAdminAuthorized ? handleDeleteFeedback : undefined}
+        onPlayPortalSite={handlePlayPortalSite}
       />
+
+      {/* נגן תוצר אינטראקטיבי מבודד בתוך הפורטל */}
+      {activePlayerState && (
+        <PortalSitePlayer
+          generatedSiteId={activePlayerState.generatedSiteId}
+          mode="modal"
+          linkedSite={
+            activePlayerState.linkedSite ||
+            findLinkedSiteForGeneratedId(activePlayerState.generatedSiteId)
+          }
+          isAdminAuthorized={isAdminAuthorized}
+          onBack={() => setActivePlayerState(null)}
+          onOpenFeedback={(linked) => {
+            setActivePlayerState(null);
+            setActiveSite(linked);
+          }}
+          onManageSite={
+            isAdminAuthorized
+              ? (linked) => {
+                  setActivePlayerState(null);
+                  handleOpenSiteManager(linked, 'details');
+                }
+              : undefined
+          }
+        />
+      )}
 
       {/* מודאל הגשת אתר Google Sites חדש לתלמידים */}
       <SubmitSiteModal
@@ -1431,7 +1538,7 @@ export default function App() {
         onOpenGuide={setGuideSectionId}
       />
 
-      {/* מודאל ספריית הפרומטים והאתרים שלי לתלמידים */}
+      {/* מודאל ספריית הפרומפטים והאתרים שלי לתלמידים */}
       <StudentLibraryModal
         isOpen={isLibraryOpen}
         onClose={() => setIsLibraryOpen(false)}
@@ -1445,6 +1552,7 @@ export default function App() {
         userOwnedSites={userOwnedSites}
         approvedSites={firestoreSites}
         onOpenSiteInPortal={setActiveSite}
+        onPlayPortalSite={handlePlayPortalSite}
         onOpenPromptInGenerator={handleOpenPromptInGenerator}
         onOpenNewGenerator={() => navigateTo('generator')}
         onOpenSubmitSite={() => setIsSubmitOpen(true)}
@@ -1462,6 +1570,7 @@ export default function App() {
           onOpenGuide={setGuideSectionId}
           initialTab={adminInitialTab}
           onOpenSiteManager={handleOpenSiteManager}
+          onPlayPortalSite={handlePlayPortalSite}
           adminRefreshNonce={adminRefreshNonce}
         />
       )}

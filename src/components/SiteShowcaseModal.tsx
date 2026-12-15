@@ -8,6 +8,7 @@ import {
   Info,
   MessageSquarePlus,
   Pencil,
+  Play,
   Settings2,
   ShieldAlert,
   ShieldCheck,
@@ -20,6 +21,7 @@ import {
 import { SiteFeedback, StudentSiteItem } from '../types/portal';
 import { checkFeedbackModeration } from '../utils/moderation';
 import {
+  extractPortalGeneratedSiteId,
   formatStudentFirstNameAndNickname,
   inspectGoogleSiteUrl,
   sanitizeStudentDisplayName,
@@ -46,6 +48,7 @@ interface SiteShowcaseModalProps {
     }
   ) => Promise<void>;
   onDeleteFeedback?: (feedbackId: string) => Promise<void>;
+  onPlayPortalSite?: (generatedSiteId: string, site: StudentSiteItem) => void;
 }
 
 interface GuidedFeedbackPoint {
@@ -124,6 +127,7 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
   onManageSite,
   onUpdateFeedback,
   onDeleteFeedback,
+  onPlayPortalSite,
 }) => {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -185,6 +189,7 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
   if (!site) return null;
 
   const linkInfo = inspectGoogleSiteUrl(site.siteUrl, false);
+  const portalGeneratedSiteId = extractPortalGeneratedSiteId(site.siteUrl);
   const creatorsText = site.creators.join(', ');
 
   const averageRating =
@@ -386,16 +391,28 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
                 <span>ניהול כרטיסייה ותמונה</span>
               </button>
             )}
-            {linkInfo.isValid && linkInfo.normalizedUrl && (
-              <a
-                href={linkInfo.normalizedUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            {portalGeneratedSiteId && onPlayPortalSite ? (
+              <button
+                type="button"
+                onClick={() => onPlayPortalSite(portalGeneratedSiteId, site)}
+                className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               >
-                <span>פתיחת האתר בלשונית חדשה</span>
-                <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
-              </a>
+                <Play className="w-4 h-4 shrink-0 fill-slate-950" aria-hidden="true" />
+                <span>הפעלה בפורטל</span>
+              </button>
+            ) : (
+              linkInfo.isValid &&
+              linkInfo.normalizedUrl && (
+                <a
+                  href={linkInfo.normalizedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-[2px_2px_0px_#020617] hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                >
+                  <span>פתיחת האתר בלשונית חדשה</span>
+                  <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </a>
+              )
             )}
 
             <button
@@ -463,7 +480,28 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                {linkInfo.isValid && linkInfo.normalizedUrl ? (
+                {portalGeneratedSiteId && onPlayPortalSite ? (
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onPlayPortalSite(portalGeneratedSiteId, site)}
+                      className="min-h-12 inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl border-2 border-white bg-lime-400 text-slate-950 text-sm sm:text-base font-black shadow-[4px_4px_0px_#ec4899] hover:bg-lime-300 hover:-translate-y-0.5 active:translate-y-0 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      <Play className="w-5 h-5 shrink-0 fill-slate-950" aria-hidden="true" />
+                      <span>הפעל אתר אינטראקטיבי כאן (בפורטל)</span>
+                    </button>
+                    {linkInfo.normalizedUrl && (
+                      <a
+                        href={`#/play/${portalGeneratedSiteId}`}
+                        onClick={() => onClose()}
+                        className="min-h-12 inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-cyan-400/60 bg-slate-900/90 hover:bg-slate-800 text-cyan-300 text-xs sm:text-sm font-bold"
+                      >
+                        <span>מסך מלא</span>
+                        <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                ) : linkInfo.isValid && linkInfo.normalizedUrl ? (
                   <a
                     href={linkInfo.normalizedUrl}
                     target="_blank"
@@ -485,7 +523,9 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
                     dir="ltr"
                     className="text-xs font-mono text-slate-300 bg-slate-900/80 border border-slate-700 px-3 py-1.5 rounded-lg max-w-full sm:max-w-xs truncate"
                   >
-                    {linkInfo.normalizedUrl}
+                    {portalGeneratedSiteId
+                      ? `#/play/${portalGeneratedSiteId}`
+                      : linkInfo.normalizedUrl}
                   </span>
                 )}
               </div>
@@ -522,7 +562,9 @@ export const SiteShowcaseModal: React.FC<SiteShowcaseModalProps> = ({
             <div className="sm:max-w-xs rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 leading-relaxed space-y-1">
               <div className="font-bold text-slate-900">צפייה ציבורית מכל מכשיר</div>
               <p>
-                האתר נפתח בלשונית חדשה בגודל מלא כדי להבטיח תצוגה נקייה של כל הדפים והטמעות ה-Google Sites של התלמידים, גם מחוץ לחשבון הארגוני.
+                {portalGeneratedSiteId
+                  ? 'תוצר אינטראקטיבי זה פועל ישירות בתוך הפורטל בסביבה בטוחה ופתוחה לכולם, במחשב ובנייד.'
+                  : 'האתר נפתח בלשונית חדשה בגודל מלא כדי להבטיח תצוגה נקייה של כל הדפים והטמעות ה-Google Sites של התלמידים, גם מחוץ לחשבון הארגוני.'}
               </p>
             </div>
           </div>

@@ -23,9 +23,11 @@ import {
   ImagePlus,
   KeyRound,
   Layers,
+  Loader2,
   LogOut,
   MessageSquare,
   Pencil,
+  Play,
   Plus,
   PlusCircle,
   RefreshCw,
@@ -39,6 +41,7 @@ import {
   Upload,
   UserPlus,
   Users,
+  Wand2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -52,16 +55,19 @@ import {
   createGamePromptInFirestore,
   createSiteInFirestore,
   deleteGamePromptInFirestore,
+  deleteGeneratedSiteInFirestore,
   deleteSiteInFirestore,
   ensureSuperAdminBootstrapped,
   fetchAllPromptsForAdmin,
   fetchAllSitesForAdmin,
   fetchEditorsForAdmin,
   removeEditorFromFirestore,
+  syncGeneratedSiteStatusInFirestore,
   updateGamePromptInFirestore,
   updateSiteInFirestore,
   upsertImportedSitesToFirestore,
 } from '../services/firestorePortal';
+import { generatePortalSiteFromPrompt } from '../services/adminSiteGenerator';
 import {
   formatGoogleAuthError,
   isSuperAdminEmail,
@@ -83,6 +89,7 @@ import {
 } from '../types/portal';
 import {
   exportSitesToCSV,
+  extractPortalGeneratedSiteId,
   inspectGoogleSiteUrl,
   normalizeHttpUrl,
   parseCSV,
@@ -113,6 +120,7 @@ interface AdminConsoleModalProps {
     site: StudentSiteItem | null,
     initialTab?: 'details' | 'feedbacks'
   ) => void;
+  onPlayPortalSite?: (generatedSiteId: string, site?: StudentSiteItem) => void;
   adminRefreshNonce?: number;
 }
 
@@ -263,11 +271,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   onOpenGuide,
   initialTab,
   onOpenSiteManager,
+  onPlayPortalSite,
   adminRefreshNonce = 0,
 }) => {
   const csvInputRef = useRef<HTMLInputElement>(null);
   const inspectorImageInputRef = useRef<HTMLInputElement>(null);
   const canvasImageInputRef = useRef<HTMLInputElement>(null);
+  const autoGenAbortRef = useRef<AbortController | null>(null);
 
   const [activeNode, setActiveNode] = useState<TreeNodeId>(() =>
     mapInitialTabToNode(initialTab)
@@ -293,6 +303,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [canvasLaunchedPromptId, setCanvasLaunchedPromptId] = useState<string | null>(null);
   const [promptUrlDrafts, setPromptUrlDrafts] = useState<Record<string, string>>({});
+  const [autoGenTuningNotes, setAutoGenTuningNotes] = useState<Record<string, string>>({});
+  const [autoGenInProgressId, setAutoGenInProgressId] = useState<string | null>(null);
+  const [autoGenPhaseLabel, setAutoGenPhaseLabel] = useState<string>('');
+  const [lastAutoGenPreview, setLastAutoGenPreview] = useState<{
+    promptId: string;
+    generatedSiteId: string;
+    linkedGameId: string;
+    title: string;
+    isRegeneration: boolean;
+  } | null>(null);
 
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(false);
@@ -419,6 +439,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
+      autoGenAbortRef.current?.abort();
+      autoGenAbortRef.current = null;
+      setAutoGenInProgressId(null);
+      setAutoGenPhaseLabel('');
+      setLastAutoGenPreview(null);
       setShowSecretJson(false);
       setCopiedSecret(false);
       setPromptModalMode(null);
@@ -1262,6 +1287,81 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
   };
 
+  const handleAutoGenerateSiteForPrompt = async (prompt: SavedGamePromptItem) => {
+    if (!isAuthorized || !user || autoGenInProgressId) return;
+
+    const controller = new AbortController();
+    autoGenAbortRef.current = controller;
+    setAutoGenInProgressId(prompt.id);
+    setAutoGenPhaseLabel('בונה אתר אינטראקטיבי ושומר בפורטל...');
+    setStatusMessage(null);
+
+    try {
+      const existingLinked = findLinkedSiteForPrompt(prompt);
+      const result = await generatePortalSiteFromPrompt({
+        prompt,
+        user,
+        tuningNote: autoGenTuningNotes[prompt.id],
+        existingLinkedGame: existingLinked,
+        signal: controller.signal,
+      });
+
+      setPromptUrlDrafts((prev) => ({
+        ...prev,
+        [prompt.id]: result.playUrl,
+      }));
+      setLastAutoGenPreview({
+        promptId: prompt.id,
+        generatedSiteId: result.generatedSiteId,
+        linkedGameId: result.linkedGameId,
+        title: result.title,
+        isRegeneration: result.isUpdate,
+      });
+
+      await loadConsoleData();
+
+      const targetBranch: TreeNodeId =
+        existingLinked?.status === 'מאושר'
+          ? 'sites:approved'
+          : existingLinked?.status === 'נדחה'
+            ? 'sites:rejected'
+            : 'sites:pending';
+
+      setStatusMessage({
+        type: 'success',
+        text: result.isUpdate
+          ? `הופקה גרסה מעודכנת עבור "${result.title}" ונשמרה בפורטל!`
+          : `האתר "${result.title}" הופק אוטומטית ונשלח לתור האישור בשלב 2 ("ממתינים לאישור")!`,
+        actionLabel: 'עבור לבדיקה ואישור בשלב 2',
+        onAction: () => {
+          setActiveNode(targetBranch);
+          setSelectedSiteId(result.linkedGameId);
+        },
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setStatusMessage({
+          type: 'error',
+          text: 'ההפקה האוטומטית בוטלה לבקשתך.',
+        });
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text:
+            err instanceof Error && !err.message.startsWith('{')
+              ? err.message
+              : 'ההפקה האוטומטית של האתר נכשלה.',
+        });
+      }
+    } finally {
+      if (autoGenAbortRef.current === controller) {
+        autoGenAbortRef.current = null;
+      }
+      setAutoGenInProgressId(null);
+      setAutoGenPhaseLabel('');
+    }
+  };
+
   // --- פעולות שלב 2 (אתרים) ---
   const requestChangeSiteStatus = (site: StudentSiteItem, nextStatus: string) => {
     if (!isAuthorized) return;
@@ -1286,6 +1386,20 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           imageUrl: site.imageUrl.startsWith('http') ? site.imageUrl : '',
           status: nextStatus,
         });
+        const generatedSiteId = extractPortalGeneratedSiteId(site.siteUrl);
+        if (generatedSiteId) {
+          const normalizedStatus: 'מאושר' | 'ממתין' | 'נדחה' =
+            nextStatus === 'מאושר'
+              ? 'מאושר'
+              : nextStatus === 'נדחה'
+                ? 'נדחה'
+                : 'ממתין';
+          try {
+            await syncGeneratedSiteStatusInFirestore(generatedSiteId, normalizedStatus);
+          } catch {
+            // יתכן שהכרטיסייה מצביעה לתוצר חיצוני או שמסמך התוצר הוסר
+          }
+        }
         await loadConsoleData();
         setStatusMessage({
           type: 'success',
@@ -1340,6 +1454,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       isDestructive: true,
       execute: async () => {
         await deleteSiteInFirestore(site.id);
+        const generatedSiteId = extractPortalGeneratedSiteId(site.siteUrl);
+        if (generatedSiteId) {
+          try {
+            await deleteGeneratedSiteInFirestore(generatedSiteId);
+          } catch {
+            // התעלם אם כבר נמחק מ-generated_sites
+          }
+        }
         await loadConsoleData();
         setStatusMessage({
           type: 'success',
@@ -2406,15 +2528,15 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             </pre>
                           </div>
 
-                          {/* צעד ב׳: הפקה ושמירת קישור */}
+                          {/* צעד ב׳: הפקה אוטומטית בפורטל או קישור חיצוני */}
                           <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-black text-slate-900">
-                                2. הפקה ושמירת קישור לתוצר
+                                2. הפקה אוטומטית בפורטל או קישור חיצוני
                               </span>
                               <button
                                 type="button"
-                                disabled={isWorking}
+                                disabled={isWorking || autoGenInProgressId !== null}
                                 onClick={() => void handleToggleAdminPromptStatus(selectedPrompt)}
                                 className={`min-h-7 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
                                   selectedPrompt.productionStatus === 'הופק'
@@ -2426,51 +2548,164 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               </button>
                             </div>
 
-                            {isSuperAdmin && (
-                              <a
-                                href={GEMINI_CANVAS_SUPER_ADMIN_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={() => void handleLaunchGeminiCanvas(selectedPrompt)}
-                                className="w-full min-h-10 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-indigo-700 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-black cursor-pointer"
-                              >
-                                <Sparkles className="w-4 h-4" aria-hidden="true" />
-                                <span>
-                                  {canvasLaunchedPromptId === selectedPrompt.id
-                                    ? 'הועתק ונפתח ב-Gemini Canvas!'
-                                    : 'פתח ב-Gemini Canvas והעתק פרומפט'}
-                                </span>
-                                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                              </a>
-                            )}
+                            {/* הפקה אוטומטית בתוך הפורטל + שליחה לאישור */}
+                            {(() => {
+                              const isGeneratingThis =
+                                autoGenInProgressId === selectedPrompt.id;
+                              const existingPortalGenId =
+                                (lastAutoGenPreview?.promptId === selectedPrompt.id
+                                  ? lastAutoGenPreview.generatedSiteId
+                                  : null) ||
+                                extractPortalGeneratedSiteId(
+                                  selectedPrompt.createdSiteUrl ||
+                                    selectedPromptLinkedSite?.siteUrl ||
+                                    ''
+                                );
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              <input
-                                type="url"
-                                dir="ltr"
-                                aria-label="קישור לתוצר שהופק"
-                                value={
-                                  promptUrlDrafts[selectedPrompt.id] ??
-                                  selectedPrompt.createdSiteUrl ??
-                                  ''
-                                }
-                                onChange={(e) =>
-                                  setPromptUrlDrafts((prev) => ({
-                                    ...prev,
-                                    [selectedPrompt.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="https://gemini.google.com/share/... או Google Sites"
-                                className="flex-1 min-w-[180px] min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs focus:border-slate-950 outline-none"
-                              />
-                              <button
-                                type="button"
-                                disabled={isWorking}
-                                onClick={() => void handleSaveAdminPromptSiteUrl(selectedPrompt)}
-                                className="min-h-9 px-3.5 py-1.5 rounded-lg border border-slate-950 bg-slate-950 text-white text-xs font-bold hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                              >
-                                שמור קישור
-                              </button>
+                              return (
+                                <div className="rounded-xl border-2 border-slate-950 bg-lime-50/75 p-3.5 space-y-2.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                      <p className="text-xs font-black text-slate-950 flex items-center gap-1.5">
+                                        <Wand2
+                                          className="w-4 h-4 text-emerald-700 shrink-0"
+                                          aria-hidden="true"
+                                        />
+                                        <span>הפקת אתר אינטראקטיבי אוטומטית בפורטל</span>
+                                      </p>
+                                      <p className="text-[11px] text-slate-700 mt-0.5 leading-relaxed">
+                                        השרת בונה מהפרומפט אתר חי (HTML5/JS), שומר אותו בפורטל
+                                        ושולח אוטומטית לתור האישור בשלב 2 (&quot;ממתין&quot;).
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <input
+                                      type="text"
+                                      value={autoGenTuningNotes[selectedPrompt.id] ?? ''}
+                                      disabled={isGeneratingThis}
+                                      onChange={(e) =>
+                                        setAutoGenTuningNotes((prev) => ({
+                                          ...prev,
+                                          [selectedPrompt.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="הנחיית דיוק למחולל (לא חובה) — למשל: הוסף 5 שאלות וצלילי הצלחה"
+                                      aria-label="הנחיית דיוק למחולל"
+                                      className="w-full min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs focus:border-slate-950 outline-none disabled:opacity-60"
+                                    />
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {isGeneratingThis ? (
+                                      <>
+                                        <div className="flex-1 min-w-[200px] min-h-10 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border-2 border-slate-950 bg-slate-950 text-lime-300 text-xs font-black">
+                                          <Loader2
+                                            className="w-4 h-4 animate-spin shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                          <span>
+                                            {autoGenPhaseLabel || 'מפיק אתר אינטראקטיבי...'}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => autoGenAbortRef.current?.abort()}
+                                          className="min-h-10 px-3.5 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold cursor-pointer"
+                                        >
+                                          ביטול הפקה
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={isWorking || autoGenInProgressId !== null}
+                                        onClick={() =>
+                                          void handleAutoGenerateSiteForPrompt(selectedPrompt)
+                                        }
+                                        className="flex-1 min-w-[220px] min-h-10 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border-2 border-slate-950 bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs sm:text-sm font-black cursor-pointer shadow-[2px_2px_0px_#020617] disabled:opacity-50"
+                                      >
+                                        <Sparkles className="w-4 h-4" aria-hidden="true" />
+                                        <span>
+                                          {existingPortalGenId
+                                            ? 'הפק גרסה משופרת ועדכן את האתר'
+                                            : 'הפק אתר אינטראקטיבי בפורטל ושלח לאישור'}
+                                        </span>
+                                      </button>
+                                    )}
+
+                                    {existingPortalGenId && onPlayPortalSite && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onPlayPortalSite(
+                                            existingPortalGenId,
+                                            selectedPromptLinkedSite || undefined
+                                          )
+                                        }
+                                        className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-950 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+                                      >
+                                        <Play className="w-3.5 h-3.5 fill-slate-950" aria-hidden="true" />
+                                        <span>תצוגה מקדימה בפורטל</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
+                            {/* אפשרויות חלופיות: Gemini Canvas או קישור ידני */}
+                            <div className="pt-2 border-t border-slate-100 space-y-2">
+                              <span className="block text-[11px] font-bold text-slate-500">
+                                או הפקה חיצונית / קישור ידני:
+                              </span>
+                              {isSuperAdmin && (
+                                <a
+                                  href={GEMINI_CANVAS_SUPER_ADMIN_URL}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => void handleLaunchGeminiCanvas(selectedPrompt)}
+                                  className="w-full min-h-9 inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg border border-indigo-700 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {canvasLaunchedPromptId === selectedPrompt.id
+                                      ? 'הועתק ונפתח ב-Gemini Canvas!'
+                                      : 'פתח ב-Gemini Canvas והעתק פרומפט'}
+                                  </span>
+                                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                                </a>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  type="url"
+                                  dir="ltr"
+                                  aria-label="קישור לתוצר שהופק"
+                                  value={
+                                    promptUrlDrafts[selectedPrompt.id] ??
+                                    selectedPrompt.createdSiteUrl ??
+                                    ''
+                                  }
+                                  onChange={(e) =>
+                                    setPromptUrlDrafts((prev) => ({
+                                      ...prev,
+                                      [selectedPrompt.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="https://gemini.google.com/share/... או Google Sites"
+                                  className="flex-1 min-w-[180px] min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs focus:border-slate-950 outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isWorking}
+                                  onClick={() => void handleSaveAdminPromptSiteUrl(selectedPrompt)}
+                                  className="min-h-9 px-3.5 py-1.5 rounded-lg border border-slate-950 bg-slate-950 text-white text-xs font-bold hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                                >
+                                  שמור קישור
+                                </button>
+                              </div>
                             </div>
                           </div>
 
@@ -2595,15 +2830,39 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               )}
 
                               <div className="flex flex-wrap items-center gap-2">
-                                <a
-                                  href={selectedSite.siteUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-950 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black whitespace-nowrap"
-                                >
-                                  <span>בדיקת האתר</span>
-                                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                                </a>
+                                {(() => {
+                                  const portalGenId = extractPortalGeneratedSiteId(
+                                    selectedSite.siteUrl
+                                  );
+                                  if (portalGenId && onPlayPortalSite) {
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onPlayPortalSite(portalGenId, selectedSite)
+                                        }
+                                        className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-950 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+                                      >
+                                        <Play
+                                          className="w-3.5 h-3.5 fill-slate-950"
+                                          aria-hidden="true"
+                                        />
+                                        <span>הפעל ובדוק בפורטל</span>
+                                      </button>
+                                    );
+                                  }
+                                  return (
+                                    <a
+                                      href={selectedSite.siteUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="min-h-8 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-950 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black whitespace-nowrap"
+                                    >
+                                      <span>בדיקת האתר</span>
+                                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </a>
+                                  );
+                                })()}
 
                                 <input
                                   ref={inspectorImageInputRef}

@@ -8,6 +8,7 @@
 5. `/editors/{editorEmail}` contains email PII and RBAC roles. Only the Super Admin (`email_verified == true` and `email.lower() == '1001974053@edu-haifa.org.il'`) may create, update, or delete editors, or list the full collection. An authenticated user may read only their own editor record to verify their role.
 6. `/portal_settings/{settingId}` is accessible only to verified Super Admin and Authorized Editors.
 7. `/game_prompts/{promptId}` documents bind `ownerUid == request.auth.uid` and `ownerEmail == request.auth.token.email.lower()` on creation (`ownerUid`, `ownerEmail`, `createdAt` immutable on update). Only the prompt owner or an Authorized Editor / Super Admin may read, list, update, or delete a prompt. `productionStatus` is restricted to `['ממתין', 'הופק']` and `createdSiteUrl` must be empty or `^https?://.*`.
+8. `/generated_sites/{generatedSiteId}` stores self-contained interactive HTML5 outputs (`htmlContent` <= 250KB). Only verified Authorized Editors / Super Admin may create, update, or delete records, binding `generatedByUid == request.auth.uid` and `generatedByEmail == request.auth.token.email.lower()`. Public visitors may only `get` a specific document whose `status == 'מאושר'` (no blanket public `list`); the linked student owner may read their own pending/rejected site when `ownerUid == request.auth.uid`.
 
 ## 2. "Dirty Dozen" Attack Payloads (Expected: PERMISSION_DENIED)
 1. Public student attempts `create` on `/games/g1` with `"status": "מאושר"` or `"isFeatured": true` (bypass moderation / self-featuring).
@@ -22,3 +23,5 @@
 10. Player attempts `create` on `/feedbacks/f1` with `gameId: "non_existent_game"` (orphaned record).
 11. Student A attempts `get`, `list`, `update`, or `delete` on Student B's `/game_prompts/{promptId}` document or tries to spoof `ownerUid` on create (IDOR / PII leak).
 12. Student attempts `update` on `/game_prompts/{promptId}` altering `ownerUid`, `ownerEmail`, `createdAt`, or setting `createdSiteUrl` to `javascript:alert(1)`.
+13. Student or anonymous visitor attempts `create`, `update`, `delete`, or blanket `list` on `/generated_sites/{generatedSiteId}`, or `get` on a pending (`"ממתין"`) generated site owned by another user.
+14. Non-admin caller invokes `/api/admin/generate-site` without a valid verified Firebase ID token or without Super Admin / `/editors/{email}` authorization (HTTP 401/403).
