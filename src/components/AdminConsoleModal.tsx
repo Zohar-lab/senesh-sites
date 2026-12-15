@@ -126,7 +126,6 @@ interface AdminConsoleModalProps {
 
 type TreeNodeId =
   | 'prompts:waiting'
-  | 'prompts:ready'
   | 'prompts:all'
   | 'sites:pending'
   | 'sites:approved'
@@ -306,6 +305,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [autoGenTuningNotes, setAutoGenTuningNotes] = useState<Record<string, string>>({});
   const [autoGenInProgressId, setAutoGenInProgressId] = useState<string | null>(null);
   const [autoGenPhaseLabel, setAutoGenPhaseLabel] = useState<string>('');
+  const [serverGenStatus, setServerGenStatus] = useState<
+    'checking' | 'ready' | 'missing-key' | 'unavailable'
+  >('checking');
   const [lastAutoGenPreview, setLastAutoGenPreview] = useState<{
     promptId: string;
     generatedSiteId: string;
@@ -438,6 +440,38 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   }, [isOpen, user?.uid, adminRefreshNonce]);
 
   useEffect(() => {
+    if (!isOpen || !isAuthorized) return;
+    let cancelled = false;
+    setServerGenStatus('checking');
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !contentType.includes('application/json')) {
+          if (!cancelled) setServerGenStatus('unavailable');
+          return;
+        }
+        const data = (await res.json()) as { ok?: boolean; hasGeminiKey?: boolean };
+        if (cancelled) return;
+        if (data?.ok && data?.hasGeminiKey) {
+          setServerGenStatus('ready');
+        } else if (data?.ok) {
+          setServerGenStatus('missing-key');
+        } else {
+          setServerGenStatus('unavailable');
+        }
+      } catch {
+        if (!cancelled) setServerGenStatus('unavailable');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isAuthorized]);
+
+  useEffect(() => {
     if (!isOpen) {
       autoGenAbortRef.current?.abort();
       autoGenAbortRef.current = null;
@@ -543,15 +577,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   );
 
   const promptCounts = useMemo(() => {
-    const waiting = adminPrompts.filter((p) => p.productionStatus === 'ממתין').length;
-    const ready = adminPrompts.filter((p) => {
-      if (p.productionStatus !== 'הופק') return false;
-      return !findLinkedSiteForPrompt(p);
-    }).length;
+    const waiting = adminPrompts.filter((p) => !findLinkedSiteForPrompt(p)).length;
     return {
       all: adminPrompts.length,
       waiting,
-      ready,
     };
   }, [adminPrompts, siteByUrlMap, siteByPromptIdMap]);
 
@@ -561,13 +590,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const filteredPrompts = useMemo(() => {
     const q = promptSearch.trim().toLowerCase();
     return adminPrompts.filter((p) => {
-      if (activeNode === 'prompts:waiting' && p.productionStatus !== 'ממתין') {
-        return false;
-      }
-      if (
-        activeNode === 'prompts:ready' &&
-        (p.productionStatus !== 'הופק' || Boolean(findLinkedSiteForPrompt(p)))
-      ) {
+      if (activeNode === 'prompts:waiting' && Boolean(findLinkedSiteForPrompt(p))) {
         return false;
       }
       if (!q) return true;
@@ -718,21 +741,124 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
   };
 
+  const promotePromptLinkToStage2 = async (
+    prompt: SavedGamePromptItem,
+    normalizedUrl: string
+  ): Promise<{ siteId: string; status: string; mode: 'created' | 'updated' | 'existing' }> => {
+    const existingLinked = findLinkedSiteForPrompt(prompt);
+    if (existingLinked) {
+      if (existingLinked.siteUrl.trim() !== normalizedUrl) {
+        await updateSiteInFirestore(existingLinked.id, {
+          title: existingLinked.title,
+          creators: existingLinked.creators,
+          creatorNote: existingLinked.creatorNote,
+          grade: existingLinked.grade,
+          category: existingLinked.category,
+          tags: existingLinked.tags,
+          isFeatured: existingLinked.isFeatured,
+          description: existingLinked.description,
+          siteUrl: normalizedUrl,
+          imageUrl: existingLinked.imageUrl.startsWith('http')
+            ? existingLinked.imageUrl
+            : '',
+          status: existingLinked.status,
+        });
+        return { siteId: existingLinked.id, status: existingLinked.status, mode: 'updated' };
+      }
+      return { siteId: existingLinked.id, status: existingLinked.status, mode: 'existing' };
+    }
+
+    const duplicateSite = adminSites.find(
+      (s) => s.siteUrl.trim().toLowerCase() === normalizedUrl.toLowerCase()
+    );
+    if (duplicateSite) {
+      return { siteId: duplicateSite.id, status: duplicateSite.status, mode: 'existing' };
+    }
+
+    const creationType = prompt.creationType ?? prompt.wizardState?.creationType;
+    const track = getCreationTrackConfig(creationType);
+    const cleanTitle = (prompt.gameName || prompt.promptName || 'יצירה חדשה')
+      .trim()
+      .slice(0, 120);
+    const cleanCreator =
+      sanitizeStudentDisplayName(prompt.creatorFirstName).slice(0, 35) || 'תלמיד';
+    const cleanClass = prompt.className.trim().slice(0, 30) || "ד'";
+    const derivedTags = deriveDefaultTagsFromPrompt(
+      prompt.promptText,
+      cleanTitle,
+      creationType
+    );
+    const derivedDescription = deriveDefaultDescriptionFromPrompt(prompt);
+
+    const createdSiteId = await createSiteInFirestore({
+      title: cleanTitle,
+      creators: [cleanCreator],
+      creatorNote: `נוצר מתוך הפרומפט "${prompt.promptName}" של ${cleanCreator} (כיתה ${cleanClass}) דרך מחולל קסם (${track.shortLabel}).`,
+      grade: cleanClass,
+      category: derivedTags[0],
+      tags: derivedTags,
+      isFeatured: false,
+      description: derivedDescription,
+      siteUrl: normalizedUrl,
+      imageUrl: '',
+      status: 'ממתין',
+      ownerUid: prompt.ownerUid,
+      sourcePromptId: prompt.id,
+    });
+
+    return { siteId: createdSiteId, status: 'ממתין', mode: 'created' };
+  };
+
   const handleSaveAdminPromptSiteUrl = async (prompt: SavedGamePromptItem) => {
     if (!isAuthorized) return;
     const draftUrl = (promptUrlDrafts[prompt.id] ?? prompt.createdSiteUrl ?? '').trim();
-    if (draftUrl && !normalizeHttpUrl(draftUrl)) {
+
+    if (!draftUrl) {
+      setIsWorking(true);
+      setStatusMessage(null);
+      try {
+        await updateGamePromptInFirestore(prompt.id, {
+          creationType: prompt.creationType ?? prompt.wizardState?.creationType,
+          promptName: prompt.promptName,
+          gameName: prompt.gameName,
+          creatorFirstName: prompt.creatorFirstName,
+          className: prompt.className,
+          promptText: prompt.promptText,
+          productionStatus: prompt.productionStatus,
+          createdSiteUrl: '',
+          isManualEdited: prompt.isManualEdited,
+          wizardState: prompt.wizardState,
+        });
+        setPromptUrlDrafts((prev) => ({ ...prev, [prompt.id]: '' }));
+        await loadConsoleData();
+        setStatusMessage({
+          type: 'success',
+          text: `הקישור הוסר מהפרומפט "${prompt.promptName}".`,
+        });
+      } catch (err) {
+        setStatusMessage({
+          type: 'error',
+          text:
+            err instanceof Error && !err.message.startsWith('{')
+              ? err.message
+              : 'עדכון הפרומפט נכשל.',
+        });
+      } finally {
+        setIsWorking(false);
+      }
+      return;
+    }
+
+    const linkCheck = inspectGoogleSiteUrl(draftUrl, false);
+    if (!linkCheck.isValid) {
       setStatusMessage({
         type: 'error',
-        text: 'הקישור לאתר אינו תקין. ודאו שהוא מתחיל ב-https://.',
+        text: linkCheck.errorMessage || 'הקישור לאתר אינו תקין. ודאו שהוא מתחיל ב-https://.',
       });
       return;
     }
 
-    const nextUrl = draftUrl ? normalizeHttpUrl(draftUrl) : '';
-    const nextStatus: PromptProductionStatus =
-      nextUrl && prompt.productionStatus === 'ממתין' ? 'הופק' : prompt.productionStatus;
-
+    const nextUrl = linkCheck.normalizedUrl;
     setIsWorking(true);
     setStatusMessage(null);
     try {
@@ -743,18 +869,36 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         creatorFirstName: prompt.creatorFirstName,
         className: prompt.className,
         promptText: prompt.promptText,
-        productionStatus: nextStatus,
+        productionStatus: 'הופק',
         createdSiteUrl: nextUrl,
         isManualEdited: prompt.isManualEdited,
         wizardState: prompt.wizardState,
       });
+
+      const promotion = await promotePromptLinkToStage2(prompt, nextUrl);
       setPromptUrlDrafts((prev) => ({ ...prev, [prompt.id]: nextUrl }));
       await loadConsoleData();
+
+      const targetBranch: TreeNodeId =
+        promotion.status === 'מאושר'
+          ? 'sites:approved'
+          : promotion.status === 'נדחה'
+            ? 'sites:rejected'
+            : 'sites:pending';
+
       setStatusMessage({
         type: 'success',
-        text: nextUrl
-          ? `הקישור נשמר ב-"${prompt.promptName}" (${nextStatus}). כעת תוכלו להעבירו לשלב 2.`
-          : `הקישור הוסר מהפרומפט "${prompt.promptName}".`,
+        text:
+          promotion.mode === 'created'
+            ? `הקישור נשמר וכרטיס האתר "${prompt.gameName || prompt.promptName}" הועבר אוטומטית לשלב 2 ("ממתינים לאישור")!`
+            : promotion.mode === 'updated'
+              ? `הקישור עודכן גם בפרומפט וגם בכרטיסיית האתר בשלב 2 ("${promotion.status}").`
+              : `הקישור נשמר ומקושר לכרטיסיית האתר בשלב 2 ("${promotion.status}").`,
+        actionLabel: 'עבור לאישור בשלב 2',
+        onAction: () => {
+          setActiveNode(targetBranch);
+          setSelectedSiteId(promotion.siteId);
+        },
       });
     } catch (err) {
       setStatusMessage({
@@ -762,7 +906,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         text:
           err instanceof Error && !err.message.startsWith('{')
             ? err.message
-            : 'שמירת הקישור נכשלה.',
+            : 'שמירת הקישור והעברה לשלב 2 נכשלה.',
       });
     } finally {
       setIsWorking(false);
@@ -867,17 +1011,58 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           createdSiteUrl: normalizedSiteUrl,
           isManualEdited: true,
         });
+
+        let createdStage2Id: string | null = null;
+        if (normalizedSiteUrl) {
+          const syntheticPrompt: SavedGamePromptItem = {
+            id: createdId,
+            ownerUid: user.uid,
+            ownerEmail: userEmail,
+            creationType: adminPromptForm.creationType,
+            promptName: cleanPromptName,
+            gameName: cleanGameName,
+            creatorFirstName: cleanCreatorFirstName,
+            className: cleanClassName,
+            promptText: cleanPromptText,
+            productionStatus: 'הופק',
+            createdSiteUrl: normalizedSiteUrl,
+            isManualEdited: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          const promotion = await promotePromptLinkToStage2(
+            syntheticPrompt,
+            normalizedSiteUrl
+          );
+          createdStage2Id = promotion.siteId;
+        }
+
         await loadConsoleData();
         setSelectedPromptId(createdId);
         setPromptModalMode(null);
         setEditingAdminPrompt(null);
         setStatusMessage({
           type: 'success',
-          text: `הפרומפט "${cleanPromptName}" נוסף לשלב 1.`,
+          text: createdStage2Id
+            ? `הפרומפט "${cleanPromptName}" נשמר והועבר אוטומטית לשלב 2 ("ממתינים לאישור")!`
+            : `הפרומפט "${cleanPromptName}" נוסף לשלב 1.`,
+          actionLabel: createdStage2Id ? 'עבור לאישור בשלב 2' : undefined,
+          onAction: createdStage2Id
+            ? () => {
+                setActiveNode('sites:pending');
+                setSelectedSiteId(createdStage2Id);
+              }
+            : undefined,
         });
       } else if (editingAdminPrompt) {
         const textChanged = cleanPromptText !== editingAdminPrompt.promptText.trim();
         const nextIsManualEdited = adminPromptForm.isManualEdited || textChanged;
+        const nextWizard = editingAdminPrompt.wizardState
+          ? {
+              ...editingAdminPrompt.wizardState,
+              creationType: adminPromptForm.creationType,
+            }
+          : undefined;
         await updateGamePromptInFirestore(editingAdminPrompt.id, {
           creationType: adminPromptForm.creationType,
           promptName: cleanPromptName,
@@ -888,13 +1073,27 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           productionStatus: resolvedStatus,
           createdSiteUrl: normalizedSiteUrl,
           isManualEdited: nextIsManualEdited,
-          wizardState: editingAdminPrompt.wizardState
-            ? {
-                ...editingAdminPrompt.wizardState,
-                creationType: adminPromptForm.creationType,
-              }
-            : undefined,
+          wizardState: nextWizard,
         });
+
+        let stage2Promo: { siteId: string; status: string; mode: string } | null = null;
+        if (normalizedSiteUrl) {
+          stage2Promo = await promotePromptLinkToStage2(
+            {
+              ...editingAdminPrompt,
+              creationType: adminPromptForm.creationType,
+              promptName: cleanPromptName,
+              gameName: cleanGameName,
+              creatorFirstName: cleanCreatorFirstName,
+              className: cleanClassName,
+              promptText: cleanPromptText,
+              productionStatus: 'הופק',
+              createdSiteUrl: normalizedSiteUrl,
+              wizardState: nextWizard,
+            },
+            normalizedSiteUrl
+          );
+        }
 
         setPromptUrlDrafts((prev) => ({
           ...prev,
@@ -905,7 +1104,23 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         setEditingAdminPrompt(null);
         setStatusMessage({
           type: 'success',
-          text: `הפרומפט "${cleanPromptName}" נשמר בהצלחה.`,
+          text:
+            stage2Promo?.mode === 'created'
+              ? `הפרומפט "${cleanPromptName}" נשמר וכרטיס האתר הועבר אוטומטית לשלב 2 ("ממתינים לאישור")!`
+              : `הפרומפט "${cleanPromptName}" נשמר בהצלחה.`,
+          actionLabel: stage2Promo ? 'עבור לאישור בשלב 2' : undefined,
+          onAction: stage2Promo
+            ? () => {
+                setActiveNode(
+                  stage2Promo!.status === 'מאושר'
+                    ? 'sites:approved'
+                    : stage2Promo!.status === 'נדחה'
+                      ? 'sites:rejected'
+                      : 'sites:pending'
+                );
+                setSelectedSiteId(stage2Promo!.siteId);
+              }
+            : undefined,
         });
       }
     } catch (err) {
@@ -1784,13 +1999,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     'prompts:waiting': {
       stage: 'שלב 1 · הפקת פרומפטים',
       label: 'ממתינים להפקה',
-      hint: 'בחרו פרומפט מהרשימה, צרו ממנו תוצר ושמרו קישור להעברה לשלב 2.',
-      guide: 'admin-prompts-canvas',
-    },
-    'prompts:ready': {
-      stage: 'שלב 1 · הפקת פרומפטים',
-      label: 'הופקו · מוכנים להעברה לשלב 2',
-      hint: 'פרומפטים שהופקו אך טרם הועברו לתור האישור בשלב 2.',
+      hint: 'בחרו פרומפט והפיקו אתר אוטומטית בפורטל או הדביקו קישור — הכרטיס עובר ישירות לשלב 2.',
       guide: 'admin-prompts-canvas',
     },
     'prompts:all': {
@@ -2059,12 +2268,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       'ממתינים להפקה',
                       promptCounts.waiting,
                       'amber'
-                    )}
-                    {renderTreeButton(
-                      'prompts:ready',
-                      'הופקו · מוכנים להעברה',
-                      promptCounts.ready,
-                      'cyan'
                     )}
                     {renderTreeButton('prompts:all', 'כל הפרומפטים', promptCounts.all)}
                   </div>
@@ -2561,6 +2764,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     selectedPromptLinkedSite?.siteUrl ||
                                     ''
                                 );
+                              const isGithubPagesHost =
+                                typeof window !== 'undefined' &&
+                                window.location.hostname.endsWith('.github.io');
 
                               return (
                                 <div className="rounded-xl border-2 border-slate-950 bg-lime-50/75 p-3.5 space-y-2.5">
@@ -2579,6 +2785,20 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                       </p>
                                     </div>
                                   </div>
+
+                                  {serverGenStatus === 'unavailable' && (
+                                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-950 leading-relaxed">
+                                      {isGithubPagesHost
+                                        ? 'הפורטל פתוח כעת מתוך GitHub Pages (אירוח סטטי ללא שרת). להפקה אוטומטית פתחו את מסוף הניהול דרך כתובת השרת הפעילה של האפליקציה — כל תוצר שיופק שם יישמר בענן ויתנגן גם כאן ב-GitHub Pages. לחלופין אפשר להדביק קישור ידני למטה.'
+                                        : 'נקודת ההפקה בשרת אינה זמינה בגרסה הסטטית הפתוחה כעת. להפקה אוטומטית ודאו שאתם גולשים בסביבת השרת הפעילה (ולא בקובץ סטטי ישן) או הדביקו קישור ידני למטה.'}
+                                    </div>
+                                  )}
+
+                                  {serverGenStatus === 'missing-key' && (
+                                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-950 leading-relaxed">
+                                      השרת פעיל, אך מפתח GEMINI_API_KEY טרם הוגדר בהגדרות השרת.
+                                    </div>
+                                  )}
 
                                   <div>
                                     <input
@@ -2655,10 +2875,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               );
                             })()}
 
-                            {/* אפשרויות חלופיות: Gemini Canvas או קישור ידני */}
+                            {/* אפשרויות ידניות: Gemini Canvas או הדבקת קישור ישירות לשלב 2 */}
                             <div className="pt-2 border-t border-slate-100 space-y-2">
                               <span className="block text-[11px] font-bold text-slate-500">
-                                או הפקה חיצונית / קישור ידני:
+                                או הפקה ידנית — הזינו קישור והעבירו ישירות לשלב 2:
                               </span>
                               {isSuperAdmin && (
                                 <a
@@ -2703,58 +2923,41 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                   onClick={() => void handleSaveAdminPromptSiteUrl(selectedPrompt)}
                                   className="min-h-9 px-3.5 py-1.5 rounded-lg border border-slate-950 bg-slate-950 text-white text-xs font-bold hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                                 >
-                                  שמור קישור
+                                  {selectedPromptLinkedSite
+                                    ? 'עדכן קישור באתר'
+                                    : 'שמור והעבר לאישור בשלב 2'}
                                 </button>
                               </div>
                             </div>
                           </div>
 
-                          {/* צעד ג׳: העברה לשלב 2 */}
-                          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5">
-                            <span className="block text-xs font-black text-indigo-950">
-                              3. העברה לתור אישור אתרים (שלב 2)
-                            </span>
-                            {selectedPromptLinkedSite ? (
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="text-xs text-indigo-950">
-                                  כבר הועבר לשלב 2 כ-
-                                  <strong>&quot;{selectedPromptLinkedSite.title}&quot;</strong>{' '}
-                                  (סטטוס: <strong>{selectedPromptLinkedSite.status}</strong>).
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveNode(
-                                      selectedPromptLinkedSite.status === 'מאושר'
-                                        ? 'sites:approved'
-                                        : selectedPromptLinkedSite.status === 'נדחה'
-                                          ? 'sites:rejected'
-                                          : 'sites:pending'
-                                    );
-                                    setSelectedSiteId(selectedPromptLinkedSite.id);
-                                  }}
-                                  className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-950 text-lime-300 text-xs font-bold cursor-pointer whitespace-nowrap"
-                                >
-                                  <span>עבור לטיפול באתר בשלב 2</span>
-                                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                                </button>
+                          {/* קיצור דרך לשלב 2 רק אם הכרטיס כבר הועבר */}
+                          {selectedPromptLinkedSite && (
+                            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-xs text-indigo-950">
+                                מקושר לכרטיס בשלב 2:{' '}
+                                <strong>&quot;{selectedPromptLinkedSite.title}&quot;</strong>{' '}
+                                (סטטוס: <strong>{selectedPromptLinkedSite.status}</strong>)
                               </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-xs text-indigo-900">
-                                  פתחו את חלון האישור כדי להפוך פרומפט זה לכרטיסיית אתר ממתינה בשלב 2.
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => openPendingCanvasSiteModal(selectedPrompt)}
-                                  className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border-2 border-slate-950 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
-                                >
-                                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>העבר לאישור בשלב 2</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveNode(
+                                    selectedPromptLinkedSite.status === 'מאושר'
+                                      ? 'sites:approved'
+                                      : selectedPromptLinkedSite.status === 'נדחה'
+                                        ? 'sites:rejected'
+                                        : 'sites:pending'
+                                  );
+                                  setSelectedSiteId(selectedPromptLinkedSite.id);
+                                }}
+                                className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-950 text-lime-300 text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                <span>עבור לטיפול באתר בשלב 2</span>
+                                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )
                     ) : !selectedSite ? (

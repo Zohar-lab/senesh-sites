@@ -388,7 +388,7 @@ interface GeneratedSiteModelPayload {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const apiKey = cleanEnvVal(process.env.GEMINI_API_KEY);
