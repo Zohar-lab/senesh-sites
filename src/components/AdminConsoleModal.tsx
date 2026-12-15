@@ -61,6 +61,7 @@ import {
   fetchAllPromptsForAdmin,
   fetchAllSitesForAdmin,
   fetchEditorsForAdmin,
+  formatFirestoreErrorMessage,
   removeEditorFromFirestore,
   syncGeneratedSiteStatusInFirestore,
   updateGamePromptInFirestore,
@@ -416,10 +417,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text:
-          err instanceof Error && !err.message.startsWith('{')
-            ? `לא ניתן לטעון את נתוני הניהול: ${err.message}`
-            : 'לא ניתן לטעון את נתוני הניהול. ודאו שחשבון Google שלכם מאומת ומורשה.',
+        text: formatFirestoreErrorMessage(
+          err,
+          'לא ניתן לטעון את נתוני הניהול. ודאו שחשבון Google שלכם מאומת ומורשה.'
+        ),
       });
     } finally {
       setIsCheckingAuth(false);
@@ -731,10 +732,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text:
-          err instanceof Error && !err.message.startsWith('{')
-            ? err.message
-            : 'עדכון הסטטוס נכשל.',
+        text: formatFirestoreErrorMessage(err, 'עדכון הסטטוס נכשל.'),
       });
     } finally {
       setIsWorking(false);
@@ -838,10 +836,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       } catch (err) {
         setStatusMessage({
           type: 'error',
-          text:
-            err instanceof Error && !err.message.startsWith('{')
-              ? err.message
-              : 'עדכון הפרומפט נכשל.',
+          text: formatFirestoreErrorMessage(err, 'עדכון הפרומפט נכשל.'),
         });
       } finally {
         setIsWorking(false);
@@ -862,6 +857,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setIsWorking(true);
     setStatusMessage(null);
     try {
+      const promotion = await promotePromptLinkToStage2(prompt, nextUrl);
+
       await updateGamePromptInFirestore(prompt.id, {
         creationType: prompt.creationType ?? prompt.wizardState?.creationType,
         promptName: prompt.promptName,
@@ -875,7 +872,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         wizardState: prompt.wizardState,
       });
 
-      const promotion = await promotePromptLinkToStage2(prompt, nextUrl);
       setPromptUrlDrafts((prev) => ({ ...prev, [prompt.id]: nextUrl }));
       await loadConsoleData();
 
@@ -903,10 +899,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text:
-          err instanceof Error && !err.message.startsWith('{')
-            ? err.message
-            : 'שמירת הקישור והעברה לשלב 2 נכשלה.',
+        text: formatFirestoreErrorMessage(err, 'שמירת הקישור והעברה לשלב 2 נכשלה.'),
       });
     } finally {
       setIsWorking(false);
@@ -1125,9 +1118,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       }
     } catch (err) {
       setAdminPromptModalError(
-        err instanceof Error && !err.message.startsWith('{')
-          ? err.message
-          : 'שמירת הפרומפט נכשלה.'
+        formatFirestoreErrorMessage(err, 'שמירת הפרומפט נכשלה.')
       );
     } finally {
       setIsWorking(false);
@@ -1493,9 +1484,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       });
     } catch (err) {
       setCanvasSiteModalError(
-        err instanceof Error && !err.message.startsWith('{')
-          ? err.message
-          : 'העברת האתר לשלב 2 נכשלה.'
+        formatFirestoreErrorMessage(err, 'העברת האתר לשלב 2 נכשלה.')
       );
     } finally {
       setIsWorking(false);
@@ -1562,10 +1551,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       } else {
         setStatusMessage({
           type: 'error',
-          text:
-            err instanceof Error && !err.message.startsWith('{')
-              ? err.message
-              : 'ההפקה האוטומטית של האתר נכשלה.',
+          text: formatFirestoreErrorMessage(err, 'ההפקה האוטומטית של האתר נכשלה.'),
         });
       }
     } finally {
@@ -1980,10 +1966,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text:
-          err instanceof Error && !err.message.startsWith('{')
-            ? `הפעולה נכשלה: ${err.message}`
-            : 'אירעה שגיאה בביצוע הפעולה.',
+        text: formatFirestoreErrorMessage(err, 'אירעה שגיאה בביצוע הפעולה.'),
       });
     } finally {
       setIsWorking(false);

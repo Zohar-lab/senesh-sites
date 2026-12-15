@@ -106,6 +106,38 @@ function isPermissionDeniedError(error: unknown): boolean {
   );
 }
 
+export function formatFirestoreErrorMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) {
+    return fallback;
+  }
+  const msg = err.message.trim();
+  if (!msg) return fallback;
+  if (!msg.startsWith('{')) {
+    return msg;
+  }
+  try {
+    const parsed = JSON.parse(msg) as Partial<FirestoreErrorInfo>;
+    const detail = String(parsed.error || '');
+    const lower = detail.toLowerCase();
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      const target = parsed.path ? ` (${parsed.path})` : '';
+      return `${fallback} חסימת הרשאות Firestore${target} — ודאו שהחשבון מורשה ושכללי firestore.rules העדכניים פורסמו ב-Firebase Console.`;
+    }
+    if (lower.includes('quota')) {
+      return `${fallback} חריגה זמנית ממכסת הקריאות/כתיבות של Firestore.`;
+    }
+    if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+      return `${fallback} אין חיבור יציב לשרת Firestore.`;
+    }
+    if (detail) {
+      return `${fallback} (${detail.slice(0, 140)})`;
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
 function requireDb(): Firestore {
   if (!db) {
     throw new Error(firebaseConfigError || 'מסד הנתונים אינו זמין בסביבה זו.');
@@ -245,6 +277,54 @@ function sanitizeSiteInput(
     gameUrl: normalizedSiteUrl,
     imageUrl: normalizedImageUrl,
     status,
+  };
+}
+
+const LEGACY_ALLOWED_GAME_TAGS = new Set<SiteTag>([
+  'משחקים',
+  'חדר בריחה',
+  'חידון וטריוויה',
+  'סיפור ויצירה',
+  'מצגת נושא',
+  'כרזה ומידע',
+  'מיני-מוזיאון',
+  'חקר ומדע',
+  'חברה וקהילה',
+  'מועצת תלמידים',
+  'מחשבים ורשת',
+]);
+
+const NEW_TAG_TO_LEGACY_FALLBACK: Partial<Record<SiteTag, SiteTag>> = {
+  'מדעים': 'חקר ומדע',
+  'שפה': 'חברה וקהילה',
+  'אנגלית': 'חברה וקהילה',
+  'מפתח הלב': 'חברה וקהילה',
+  'מתמטיקה ד׳–ו׳': 'משחקים',
+};
+
+function hasNonLegacyGameTags(tags: SiteTag[]): boolean {
+  return tags.some((tag) => !LEGACY_ALLOWED_GAME_TAGS.has(tag));
+}
+
+function mapGameTagsForLegacyRules(tags: SiteTag[]): SiteTag[] {
+  const mapped: SiteTag[] = [];
+  for (const tag of tags) {
+    const resolved = LEGACY_ALLOWED_GAME_TAGS.has(tag)
+      ? tag
+      : NEW_TAG_TO_LEGACY_FALLBACK[tag] || 'משחקים';
+    if (!mapped.includes(resolved)) {
+      mapped.push(resolved);
+    }
+  }
+  return mapped.length > 0 ? mapped : ['משחקים'];
+}
+
+function withLegacyGameTags<T extends { category: string; tags: SiteTag[] }>(payload: T): T {
+  const legacyTags = mapGameTagsForLegacyRules(payload.tags);
+  return {
+    ...payload,
+    category: legacyTags[0],
+    tags: legacyTags,
   };
 }
 
@@ -438,20 +518,43 @@ export async function submitStudentSite(
     extendedPayload.sourcePromptId = sourcePromptId;
   }
 
-  try {
-    await setDoc(doc(requireDb(), 'games', docId), extendedPayload);
-    return docId;
-  } catch (error) {
-    if ((ownerUid || sourcePromptId) && isPermissionDeniedError(error)) {
-      try {
-        await setDoc(doc(requireDb(), 'games', docId), basePayload);
-        return docId;
-      } catch (fallbackError) {
-        handleFirestoreError(fallbackError, OperationType.CREATE, path);
+  const candidates: Record<string, unknown>[] = [extendedPayload];
+  const hasNewTags = hasNonLegacyGameTags(sanitized.tags);
+  if (hasNewTags) {
+    candidates.push(
+      withLegacyGameTags({
+        ...extendedPayload,
+        category: sanitized.category,
+        tags: sanitized.tags,
+      })
+    );
+  }
+  if (ownerUid || (sourcePromptId && VALID_ID_REGEX.test(sourcePromptId))) {
+    candidates.push(basePayload);
+    if (hasNewTags) {
+      candidates.push(
+        withLegacyGameTags({
+          ...basePayload,
+          category: sanitized.category,
+          tags: sanitized.tags,
+        })
+      );
+    }
+  }
+
+  let lastError: unknown = null;
+  for (const payload of candidates) {
+    try {
+      await setDoc(doc(requireDb(), 'games', docId), payload);
+      return docId;
+    } catch (error) {
+      lastError = error;
+      if (!isPermissionDeniedError(error)) {
+        handleFirestoreError(error, OperationType.CREATE, path);
       }
     }
-    handleFirestoreError(error, OperationType.CREATE, path);
   }
+  handleFirestoreError(lastError, OperationType.CREATE, path);
 }
 
 /**
@@ -635,11 +738,11 @@ export async function ensureSuperAdminBootstrapped(currentEmail?: string | null)
 }
 
 export function subscribeAllSitesForAdmin(
-  onData: (sites: StudentSiteItem[]) => void,
+  onData: (sites: StudentSiteItem[], hasPendingWrites: boolean) => void,
   onError?: (err: unknown) => void
 ): () => void {
   if (!db) {
-    onData([]);
+    onData([], false);
     return () => {};
   }
 
@@ -650,7 +753,7 @@ export function subscribeAllSitesForAdmin(
         .map((d) => docToSiteItem(d.id, d.data() as Record<string, unknown>))
         .sort((a, b) => b._sortMs - a._sortMs)
         .map(({ _sortMs: _ignored, ...item }) => item);
-      onData(parsed);
+      onData(parsed, snapshot.metadata.hasPendingWrites);
     },
     (error) => {
       try {
@@ -701,20 +804,43 @@ export async function createSiteInFirestore(
     extendedPayload.sourcePromptId = sourcePromptId;
   }
 
-  try {
-    await setDoc(doc(requireDb(), 'games', docId), extendedPayload);
-    return docId;
-  } catch (error) {
-    if ((ownerUid || sourcePromptId) && isPermissionDeniedError(error)) {
-      try {
-        await setDoc(doc(requireDb(), 'games', docId), basePayload);
-        return docId;
-      } catch (fallbackError) {
-        handleFirestoreError(fallbackError, OperationType.CREATE, path);
+  const candidates: Record<string, unknown>[] = [extendedPayload];
+  const hasNewTags = hasNonLegacyGameTags(sanitized.tags);
+  if (hasNewTags) {
+    candidates.push(
+      withLegacyGameTags({
+        ...extendedPayload,
+        category: sanitized.category,
+        tags: sanitized.tags,
+      })
+    );
+  }
+  if (ownerUid || (sourcePromptId && VALID_ID_REGEX.test(sourcePromptId))) {
+    candidates.push(basePayload);
+    if (hasNewTags) {
+      candidates.push(
+        withLegacyGameTags({
+          ...basePayload,
+          category: sanitized.category,
+          tags: sanitized.tags,
+        })
+      );
+    }
+  }
+
+  let lastError: unknown = null;
+  for (const payload of candidates) {
+    try {
+      await setDoc(doc(requireDb(), 'games', docId), payload);
+      return docId;
+    } catch (error) {
+      lastError = error;
+      if (!isPermissionDeniedError(error)) {
+        handleFirestoreError(error, OperationType.CREATE, path);
       }
     }
-    handleFirestoreError(error, OperationType.CREATE, path);
   }
+  handleFirestoreError(lastError, OperationType.CREATE, path);
 }
 
 export async function updateSiteInFirestore(
@@ -733,6 +859,17 @@ export async function updateSiteInFirestore(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (hasNonLegacyGameTags(sanitized.tags) && isPermissionDeniedError(error)) {
+      try {
+        await updateDoc(doc(requireDb(), 'games', siteId), {
+          ...withLegacyGameTags(sanitized),
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      } catch (fallbackError) {
+        handleFirestoreError(fallbackError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -773,31 +910,56 @@ export async function upsertImportedSitesToFirestore(
       const match = byKey.get(key);
 
       if (match) {
-        await updateDoc(doc(requireDb(), 'games', match.id), {
-          ...sanitized,
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(doc(requireDb(), 'games', match.id), {
+            ...sanitized,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (writeErr) {
+          if (hasNonLegacyGameTags(sanitized.tags) && isPermissionDeniedError(writeErr)) {
+            await updateDoc(doc(requireDb(), 'games', match.id), {
+              ...withLegacyGameTags(sanitized),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            throw writeErr;
+          }
+        }
         updated++;
       } else {
         const newId = generateSafeDocId('site');
-        await setDoc(doc(requireDb(), 'games', newId), {
-          ...sanitized,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        let persistedSanitized = sanitized;
+        try {
+          await setDoc(doc(requireDb(), 'games', newId), {
+            ...sanitized,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (writeErr) {
+          if (hasNonLegacyGameTags(sanitized.tags) && isPermissionDeniedError(writeErr)) {
+            persistedSanitized = withLegacyGameTags(sanitized);
+            await setDoc(doc(requireDb(), 'games', newId), {
+              ...persistedSanitized,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            throw writeErr;
+          }
+        }
         byKey.set(key, {
           id: newId,
-          title: sanitized.title,
-          creators: sanitized.creators,
-          creatorNote: sanitized.creatorNote,
-          grade: sanitized.grade,
-          category: sanitized.category,
-          tags: sanitized.tags,
-          isFeatured: sanitized.isFeatured,
-          description: sanitized.description,
-          siteUrl: sanitized.gameUrl,
-          imageUrl: sanitized.imageUrl,
-          status: sanitized.status,
+          title: persistedSanitized.title,
+          creators: persistedSanitized.creators,
+          creatorNote: persistedSanitized.creatorNote,
+          grade: persistedSanitized.grade,
+          category: persistedSanitized.category,
+          tags: persistedSanitized.tags,
+          isFeatured: persistedSanitized.isFeatured,
+          description: persistedSanitized.description,
+          siteUrl: persistedSanitized.gameUrl,
+          imageUrl: persistedSanitized.imageUrl,
+          status: persistedSanitized.status,
         });
         added++;
       }
@@ -1124,11 +1286,11 @@ export function subscribeUserPrompts(
 }
 
 export function subscribeAllPromptsForAdmin(
-  onData: (items: SavedGamePromptItem[]) => void,
+  onData: (items: SavedGamePromptItem[], hasPendingWrites: boolean) => void,
   onError?: (err: unknown) => void
 ): () => void {
   if (!db) {
-    onData([]);
+    onData([], false);
     return () => {};
   }
 
@@ -1139,7 +1301,7 @@ export function subscribeAllPromptsForAdmin(
         .map((d) => docToGamePromptItem(d.id, d.data() as Record<string, unknown>))
         .sort((a, b) => b._sortMs - a._sortMs)
         .map(({ _sortMs: _ignored, ...item }) => item);
-      onData(items);
+      onData(items, snapshot.metadata.hasPendingWrites);
     },
     (error) => {
       try {
@@ -1428,7 +1590,6 @@ export async function saveGeneratedSiteBundleInFirestore(
     { forcedStatus: 'ממתין', requireGoogleSites: false }
   );
 
-  const batch = writeBatch(firestore);
   const genRef = doc(firestore, 'generated_sites', generatedSiteId);
   const gameRef = doc(firestore, 'games', linkedGameId);
   const promptRef = doc(firestore, 'game_prompts', sourcePrompt.id);
@@ -1436,72 +1597,91 @@ export async function saveGeneratedSiteBundleInFirestore(
   const cleanOwnerUid = (sourcePrompt.ownerUid || '').trim().slice(0, 128);
   const cleanPromptNotes = (input.promptNotes || '').trim().slice(0, 600);
 
-  if (isExistingGeneratedSite) {
-    const genUpdate: Record<string, unknown> = {
-      title: sanitizedGame.title,
-      creationType,
-      grade,
-      creatorFirstName,
-      htmlContent: input.htmlContent,
-      linkedGameId,
-      status: 'ממתין',
-      updatedAt: serverTimestamp(),
-    };
-    if (cleanPromptNotes) {
-      genUpdate.promptNotes = cleanPromptNotes;
-    }
-    batch.update(genRef, genUpdate);
-  } else {
-    const genCreate: Record<string, unknown> = {
-      title: sanitizedGame.title,
-      creationType,
-      grade,
-      creatorFirstName,
-      htmlContent: input.htmlContent,
-      promptNotes: cleanPromptNotes,
-      sourcePromptId: sourcePrompt.id,
-      linkedGameId,
-      status: 'ממתין',
-      generatedByUid: input.generatedByUid.trim().slice(0, 128),
-      generatedByEmail: input.generatedByEmail.trim().toLowerCase().slice(0, 120),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (cleanOwnerUid) {
-      genCreate.ownerUid = cleanOwnerUid;
-    }
-    batch.set(genRef, genCreate);
-  }
+  const commitBundle = async (useLegacyTags: boolean) => {
+    const batch = writeBatch(firestore);
+    const gamePayload = useLegacyTags ? withLegacyGameTags(sanitizedGame) : sanitizedGame;
 
-  if (existingLinkedGame) {
-    batch.update(gameRef, {
-      ...sanitizedGame,
+    if (isExistingGeneratedSite) {
+      const genUpdate: Record<string, unknown> = {
+        title: gamePayload.title,
+        creationType,
+        grade,
+        creatorFirstName,
+        htmlContent: input.htmlContent,
+        linkedGameId,
+        status: 'ממתין',
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanPromptNotes) {
+        genUpdate.promptNotes = cleanPromptNotes;
+      }
+      batch.update(genRef, genUpdate);
+    } else {
+      const genCreate: Record<string, unknown> = {
+        title: gamePayload.title,
+        creationType,
+        grade,
+        creatorFirstName,
+        htmlContent: input.htmlContent,
+        promptNotes: cleanPromptNotes,
+        sourcePromptId: sourcePrompt.id,
+        linkedGameId,
+        status: 'ממתין',
+        generatedByUid: input.generatedByUid.trim().slice(0, 128),
+        generatedByEmail: input.generatedByEmail.trim().toLowerCase().slice(0, 120),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanOwnerUid) {
+        genCreate.ownerUid = cleanOwnerUid;
+      }
+      batch.set(genRef, genCreate);
+    }
+
+    if (existingLinkedGame) {
+      batch.update(gameRef, {
+        ...gamePayload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const gameCreate: Record<string, unknown> = {
+        ...gamePayload,
+        sourcePromptId: sourcePrompt.id,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanOwnerUid) {
+        gameCreate.ownerUid = cleanOwnerUid;
+      }
+      batch.set(gameRef, gameCreate);
+    }
+
+    batch.update(promptRef, {
+      gameName: gamePayload.title,
+      productionStatus: 'הופק',
+      createdSiteUrl: gamePayload.gameUrl,
       updatedAt: serverTimestamp(),
     });
-  } else {
-    const gameCreate: Record<string, unknown> = {
-      ...sanitizedGame,
-      sourcePromptId: sourcePrompt.id,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (cleanOwnerUid) {
-      gameCreate.ownerUid = cleanOwnerUid;
-    }
-    batch.set(gameRef, gameCreate);
-  }
 
-  batch.update(promptRef, {
-    gameName: sanitizedGame.title,
-    productionStatus: 'הופק',
-    createdSiteUrl: sanitizedGame.gameUrl,
-    updatedAt: serverTimestamp(),
-  });
+    await batch.commit();
+  };
 
   try {
-    await batch.commit();
+    await commitBundle(false);
     return { generatedSiteId, linkedGameId };
   } catch (error) {
+    if (hasNonLegacyGameTags(sanitizedGame.tags) && isPermissionDeniedError(error)) {
+      try {
+        await commitBundle(true);
+        return { generatedSiteId, linkedGameId };
+      } catch (fallbackError) {
+        handleFirestoreError(
+          fallbackError,
+          OperationType.WRITE,
+          `generated_sites/${generatedSiteId}`
+        );
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, `generated_sites/${generatedSiteId}`);
   }
 }

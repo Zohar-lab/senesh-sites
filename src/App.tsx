@@ -356,7 +356,7 @@ export default function App() {
     };
 
     const unsubAdminSites = subscribeAllSitesForAdmin(
-      (allSites) => {
+      (allSites, hasPendingWrites) => {
         setAdminAllSites(allSites);
         const nextIds = new Set(allSites.map((s) => s.id));
         if (knownAdminSiteIdsRef.current === null) {
@@ -382,6 +382,10 @@ export default function App() {
           return;
         }
 
+        if (hasPendingWrites) {
+          return;
+        }
+
         const prevIds = knownAdminSiteIdsRef.current;
         const addedSites = allSites.filter((s) => !prevIds.has(s.id));
         knownAdminSiteIdsRef.current = nextIds;
@@ -404,7 +408,7 @@ export default function App() {
     );
 
     const unsubAdminPrompts = subscribeAllPromptsForAdmin(
-      (allPrompts) => {
+      (allPrompts, hasPendingWrites) => {
         const nextIds = new Set(allPrompts.map((p) => p.id));
         if (knownAdminPromptIdsRef.current === null) {
           knownAdminPromptIdsRef.current = nextIds;
@@ -426,6 +430,10 @@ export default function App() {
               },
             ]);
           }
+          return;
+        }
+
+        if (hasPendingWrites) {
           return;
         }
 
