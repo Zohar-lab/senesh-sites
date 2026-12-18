@@ -1,4 +1,5 @@
 import {
+  FinancialGradeLevel,
   GamePromptWizardState,
   GameSimulatorTab,
   MagicCreationType,
@@ -2300,7 +2301,685 @@ export const MAGIC_CREATION_TRACKS: CreationTrackConfig[] = [
       },
     },
   },
+  {
+    id: 'financial-edu',
+    title: 'חינוך פיננסי (ג׳–ו׳)',
+    shortLabel: 'חינוך פיננסי',
+    explanation:
+      'בניית פעילות אינטראקטיבית בחינוך פיננסי המותאמת במיוחד לשכבה שתבחרו (ג׳, ד׳, ה׳ או ו׳): מהכרת הכסף וצורך מול רצון ועד צרכנות נבונה, תקציב, קנייה בטוחה ופרלמנט תקציב.',
+    sampleIdea: 'למשל: מילון הכסף (ג׳), ילקוט בתקציב (ד׳), תקציב חופשה ובלת״ם (ה׳), קנייה בטוחה ותקציב מדינה (ו׳)',
+    accentTone: 'emerald',
+    defaultSiteTag: 'חינוך פיננסי',
+    nounSingular: 'פעילות חינוך פיננסי',
+    nounDefinite: 'פעילות החינוך הפיננסי',
+    simulatorTitle: 'תצוגה מקדימה · חינוך פיננסי מותאם שכבה',
+    simulatorTabs: { menu: 'שער', tutorial: 'משימה חיה', pause: 'תוצר ותובנה' },
+    defaults: {
+      easyLevel: 'שלב 1 (הכרות): מיון אמצעי תשלום — ממטבעות עתיקים ועד שטרות ומטבעות בישראל',
+      mediumLevel: 'שלב 2 (קבלת החלטה): אי בודד — הבחנה והנמקה בין "צורך" חיוני ל"רצון"',
+      hardLevel: 'שלב 3 (קופה ועודף): חישוב מחיר סל קניות, בחירת שטרות והחזרת עודף מדויק',
+      controls: 'לחיצה לבחירת מטבעות/פריטים, מיון לכרטיסיות ותיבת נימוק קצר',
+      dimension: '2D',
+      cameraView: 'מבט מהצד',
+      artStyle: 'מצויר וצבעוני',
+    },
+    steps: [
+      { num: 1, shortLabel: 'כיתה ונושא', title: 'בחירת כיתה (ג׳–ו׳), שם ונושא פיננסי', subtitle: 'בחרו את שכבת הגיל — התכנים, החישובים והדוגמאות יתאימו את עצמם לרמת הכיתה!' },
+      { num: 2, shortLabel: 'מהחיים', title: 'הקשר יומיומי וכלים אינטראקטיביים', subtitle: 'חנות כיתתית, תכנון חופשה או פרלמנט — ואיזה מחשבון/מד עוזר לחשוב?' },
+      { num: 3, shortLabel: 'הממשק', title: 'פריסת הלוח הפיננסי על המסך', subtitle: 'דלפק קופה וארנק 2D ברור או סיור 3D בשוק ובתחנות?' },
+      { num: 4, shortLabel: 'הדילמה', title: 'יעד כלכלי, פיתוי צרכני ומשוב מלמד', subtitle: 'מה נחשב הצלחה מאוזנת, מה הפיתוי/המלכודת ומה לומדים מטעות?' },
+      { num: 5, shortLabel: 'תחנות', title: '3 שלבי התקדמות מותאמים לשכבה', subtitle: 'מהמושגים הראשונים ועד קבלת ההחלטות והתוצר המסכם' },
+      { num: 6, shortLabel: 'עיצוב', title: 'אווירה, אביזרי כסף ודמות מנחה', subtitle: 'שטרות ומטבעות, טבלת תקציב, פרסומת לדוגמה ורקע מזמין' },
+      { num: 7, shortLabel: 'הפעלה', title: 'אופן ההשתתפות ופתיח מותאם לכיתה', subtitle: 'איך מנווטים בפעילות ומה ההנחיה המזמינה לפני שמתחילים?' },
+    ],
+    fields: {
+      nameLabel: 'שם הפעילות בחינוך פיננסי',
+      namePlaceholder: 'למשל: חכמים בכסף · מסע הצרכנות של כיתה ד׳',
+      summaryLabel: 'איזה נושא מהסילבוס לומדים ואיך התלמידים פועלים בפעילות? (1–2 משפטים)',
+      summaryPlaceholder: 'למשל: התלמידים מתנסים בקבלת החלטות כלכליות מותאמות לכיתה שלהם — השוואה, חישוב והנמקה.',
+      realWorldYesTitle: 'כן, מתוך סיטואציה אמיתית בחיי התלמידים',
+      realWorldYesHint: 'למשל: קניית ילקוט, פרסומת מפתה, ניהול חופשה משפחתית או חנות ברשת',
+      realWorldNoTitle: 'לא, עולם דמיוני או תערוכה אינטראקטיבית מקורית',
+      realWorldNoHint: 'למשל: אי אבוד, מוזיאון הכסף בזמן או פרלמנט תקציב כיתתי',
+      realWorldInputLabel: 'מהי הסיטואציה או התערוכה מהעולם האמיתי?',
+      realWorldInputPlaceholder: 'למשל: הכנת ילקוט לתחילת שנה / תכנון חופשה עם בלת״ם / מרכז מבקרים',
+      twistInputLabel: 'איזה כלי עזר חכם המחשב ייתן לתלמיד?',
+      twistInputPlaceholder: 'למשל: מד תקציב חי, כפתור "זכוכית מגדלת לאותיות הקטנות" או מחשבון עלות ליחידה',
+      originalConfirmedText: 'בחירה נהדרת! נבנה סביבת חינוך פיננסי מקורית ומדורגת המותאמת לרמת הכיתה שבחרתם.',
+      dim2dTitle: '2D לוח תקציב, חנות ונתונים נקי',
+      dim2dDesc: 'מספרים, מחירים, תוויות ואחוזים חדים ונוחים במיוחד לקריאה',
+      dim3dTitle: '3D יריד, מוזיאון ותחנות במרחב',
+      dim3dDesc: 'תחושה של סיור בתערוכת מטבעות, בנק או שוק תחנות',
+      cameraQuestionLabel: 'איך מציגים את הזירה הפיננסית על המסך?',
+      cameraOptions: {
+        'מבט מלמעלה': 'שולחן עבודה / מפת תחנות ושוק מלמעלה',
+        'מבט מהצד': 'דלפק קופה / טבלת תקציב וכרטיסי דילמה',
+        'דרך עיני השחקן': 'מול ארנק דיגיטלי / עגלת קניות אינטראקטיבית',
+      },
+      winLabel: 'מהי מטרת ההצלחה הכלכלית והערכית בפעילות?',
+      winPlaceholder: 'למשל: לסיים את המשימה בתקציב מאוזן (בפלוס) ולהצליח לנמק כל בחירה',
+      conflictLabel: 'מה הדילמה, הפיתוי או הטעות הצרכנית שצריך לפצח?',
+      conflictPlaceholder: 'למשל: הבחנה בין צורך לרצון, פיתוי מבצע עם אותיות קטנות או הוצאה לא צפויה',
+      loseLabel: 'איך הפעילות מגיבה כשחורגים מהתקציב או טועים בחישוב?',
+      losePlaceholder: 'למשל: מציגה טיפ כלכלי והסבר צעד-אחר-צעד ומאפשרת לתקן החלטה בלי לפסול',
+      easyLabel: 'שלב 1 בפעילות (יסודות והיכרות)',
+      mediumLabel: 'שלב 2 בפעילות (חישוב והשוואה)',
+      hardLabel: 'שלב 3 בפעילות (דילמה מורכבת ותוצר מסכם)',
+      artStyleLabel: 'אווירה ועיצוב חזותי',
+      characterBgLabel: 'איך נראים המסך, אביזרי הכסף והדמות המלווה?',
+      characterBgPlaceholder: 'למשל: דלפק צרכנות בהיר ומזמין עם מטבעות ושטרות מאוירים, מד תקציב צבעוני ומנחה מעודד.',
+      controlsLabel: 'איך בוחרים, מחשבים ומנמקים?',
+      controlsPlaceholder: 'למשל: לחיצה על מטבעות/מוצרים, הזזת סליידר תקציב ובחירת נימוק',
+      tutorialLabel: 'ברכת פתיחה קצרה שמכוונת את התלמידים לרמת הכיתה',
+      tutorialPlaceholder: 'למשל: עצרו רגע לחשוב — בדקו מחיר, השוו בין האפשרויות והקשיבו לטיפים לאורך הדרך!',
+      autoTutorialBtnLabel: 'נסח לי פתיח לחינוך פיננסי',
+      finishSubmitHint: 'פעילות החינוך הפיננסי מוכנה ב-Google Sites או בפורטל? הגישו אותה לגלריה!',
+      finishSubmitBtn: 'הגשת פעילות חינוך פיננסי לפורטל',
+    },
+    demoLabel: 'מלא דוגמה מלאה לשכבה שנבחרה',
+    demoState: {
+      creationType: 'financial-edu',
+      financialGrade: "ג'",
+      currentStep: 7,
+      gameName: 'חכמים בכסף · תערוכת המטבעות והאי הבודד',
+      gameSummary: 'פעילות לכיתה ג׳ על התפתחות הכסף ממטבעות קדומים ועד היום, הקשר בין עבודה להכנסה ובחירה חכמה בין צורך לרצון.',
+      isRealWorldBased: 'yes',
+      realWorldGame: 'קנייה יומיומית במכולת ומיון ציוד לאי בודד',
+      digitalTwist: 'ציר זמן לחיץ ממטבע חשמונאי לשטר חדש + קופת עודף שמראה בדיוק כמה חסר או נשאר',
+      dimension: '2D',
+      cameraView: 'מבט מהצד',
+      winCondition: 'למיין נכון צרכים מול רצונות, לחשב עודף מדויק ולהשלים את מילון הכסף הכיתתי',
+      conflictObstacle: 'להבחין מתי מוצר הוא צורך אמיתי ומתי הוא רצון, ולמצוא הרכבים שונים של שטרות ומטבעות לאותו מחיר',
+      loseCondition: 'כשטועים בעודף או במיון, מופיע רמז מאויר עם פירוק למטבעות 1, 2, 5, 10 ש״ח ומתקנים בשמחה',
+      easyLevel: 'שלב 1 (הכרות): מסע בזמן עם אמצעי תשלום — סחר חליפין, מטבע חשמונאי, שטרות ומטבעות כיום',
+      mediumLevel: 'שלב 2 (מיון והנמקה): אורזים מזוודה לאי בודד ומפרידים בין צרכים חיוניים לרצונות',
+      hardLevel: 'שלב 3 (קופה ועודף): מרכיבים סל קניות מצרכי המשפחה, בוחרים שטר מתאים ומחשבים עודף',
+      artStyle: 'מצויר וצבעוני',
+      characterAndBg: 'שולחן תערוכה בהיר ומאויר עם מטבעות ושטרות צבעוניים, תמונות עבודה בקהילה ודמות ינשוף פיננסי חברותי.',
+      controls: 'גרירה או לחיצה על מטבעות וכרטיסי פריטים + כפתור "בדוק עודף"',
+      tutorialText: 'ברוכים הבאים לכיתה ג׳ בעולם הכסף! גלו מאיפה מגיע כסף, הפרידו בין צורך לרצון וחשבו עודף כמו מומחים.',
+    },
+    stepHelp: {
+      1: {
+        stepNum: 1,
+        guideSectionId: STEP_GUIDE_IDS[1],
+        friendlyTitle: 'בחירת כיתה (ג׳–ו׳) והמיקוד הכלכלי',
+        whyItMatters: 'בכל שכבה לומדים מושגים ומתמטיקה ברמה שונה — מהיכרות עם כסף בג׳ ועד תקציב המדינה וקנייה בטוחה בו׳.',
+        whatToWrite: 'בחרו למעלה את הכיתה המתאימה (ג׳ / ד׳ / ה׳ / ו׳), ואז תנו שם ונושא לפעילות.',
+        ageTip: 'לחיצה על כיתה משנה אוטומטית את ההצעות, רמות החשיבה והדוגמאות לשכבה שבחרתם!',
+        examples: [
+          { id: 'fe1-g', label: 'כיתה ג׳ · מילון הכסף ואי בודד', description: 'מטבעות, עבודה וצורך מול רצון', patch: { financialGrade: "ג'", gameName: 'חכמים בכסף · מסע אמצעי התשלום', gameSummary: 'מגלים איך התפתח הכסף ממטבעות קדומים ועד שטרות, ממיינים צורך מול רצון ומחשבים עודף.' } },
+          { id: 'fe1-d', label: 'כיתה ד׳ · קניית ילקוט מאוזנת', description: 'השוואת מחירים, הנחות וחיסכון', patch: { financialGrade: "ד'", gameName: 'האתגר: מכינים ילקוט בתקציב חכם', gameSummary: 'משווים מחירים ועלות ליחידה לציוד בית ספר, מחשבים הנחות פשוטות ושומרים על יעד חיסכון.' } },
+        ],
+      },
+      2: {
+        stepNum: 2,
+        guideSectionId: STEP_GUIDE_IDS[2],
+        friendlyTitle: 'חיבור בין כסף מהחיים לכלים דיגיטליים',
+        whyItMatters: 'כשהתלמידים רואים איך החלטה כלכלית עובדת בסימולטור, החישוב והערך מובנים מיד.',
+        whatToWrite: 'בחרו סיטואציה מחיי התלמידים ואיזה כלי עזר חכם המחשב מציג.',
+        ageTip: 'הוסיפו מד תקציב צבעוני, מחשבון עלות ליחידה או "זכוכית מגדלת לאותיות הקטנות".',
+        examples: [
+          { id: 'fe2-ex', label: 'מד תקציב חי + השוואה', description: 'מראה מיד יתרה וכדאיות', patch: { isRealWorldBased: 'yes', realWorldGame: 'בחירת מוצרים בתקציב מוגבל מול מבצעים מפתים', digitalTwist: 'מד פלוס/מינוס צבעוני בזמן אמת וכפתור בדיקת "אותיות קטנות"' } },
+        ],
+      },
+      3: {
+        stepNum: 3,
+        guideSectionId: STEP_GUIDE_IDS[3],
+        friendlyTitle: 'פריסה ברורה למספרים, מחירים ונתונים',
+        whyItMatters: 'בחישובים פיננסיים חשוב שהמחירים, המטבעות והטבלאות יהיו נקיים וקריאים.',
+        whatToWrite: 'בחרו 2D ללוח נתונים ודלפק נקי, או 3D לסיור בתערוכה ובחנות.',
+        ageTip: 'לרב הפעילויות עם חישוב מחירים ותקציב הכי נוח 2D.',
+        examples: [
+          { id: 'fe3-2d', label: 'לוח חנות ותקציב (2D)', description: 'קריא וחד לחישובים', patch: { dimension: '2D', cameraView: 'מבט מהצד' } },
+          { id: 'fe3-3d', label: 'תערוכת מטבעות ושוק (3D)', description: 'מצוין למוזיאון כסף בג׳', patch: { dimension: '3D', cameraView: 'דרך עיני השחקן' } },
+        ],
+      },
+      4: {
+        stepNum: 4,
+        guideSectionId: STEP_GUIDE_IDS[4],
+        friendlyTitle: 'הדילמה הכלכלית והמשוב המלמד',
+        whyItMatters: 'חינוך פיננסי טוב לא פוסל בכעס — הוא מסביר מה השתנה ביתרה ואיך אפשר לשפר.',
+        whatToWrite: 'הגדירו יעד מאוזן, דילמה או פיתוי צרכני, ואיך הפעילות עוזרת לתקן.',
+        ageTip: 'כתבו במפורש איזה הרגל נבון רוצים לחזק: דחיית סיפוקים, בדיקת משלוח או זיהוי הטיה.',
+        examples: [
+          { id: 'fe4-ex', label: 'לסיים בפלוס עם נימוק', description: 'מאזן חשיבה וערכים', patch: { winCondition: 'לסיים עם תקציב מאוזן ובחירה מנומקת לכל סעיף', conflictObstacle: 'פיתוי של מבצע נוצץ, אותיות קטנות או הוצאה מפתיעה (בלת״ם)', loseCondition: 'בחריגה מופיע הסבר עדין עם השוואת מספרים ואפשרות לבדוק חלופה משתלמת יותר' } },
+        ],
+      },
+      5: {
+        stepNum: 5,
+        guideSectionId: STEP_GUIDE_IDS[5],
+        friendlyTitle: '3 תחנות מדורגות לפי רמת השכבה',
+        whyItMatters: 'חלוקה ל-3 שלבים בונה ביטחון: מהיכרות המושג, דרך חישוב מעשי ועד תוצר מסכם.',
+        whatToWrite: 'כתבו מה עושים בפתיחה, מה מחשבים באמצע ומה התוצר המסכם בסוף.',
+        ageTip: 'שלבו בשלב 3 את התוצר המסכם של השכבה (מילון, תכנון ילקוט, חופשה עם בלת״ם או פרלמנט).',
+        examples: [
+          { id: 'fe5-ex', label: 'מדרג 3 תחנות מלא', description: 'היכרות -> חישוב -> תוצר', patch: { easyLevel: 'תחנה 1: היכרות עם מושגי היסוד ואמצעי התשלום של השכבה', mediumLevel: 'תחנה 2: תרגול השוואה, חישוב והבחנה בהטיות ובהוצאות', hardLevel: 'תחנה 3: משימה מסכמת — קבלת החלטות בתקציב נתון והצגת הנימוק' } },
+        ],
+      },
+      6: {
+        stepNum: 6,
+        guideSectionId: STEP_GUIDE_IDS[6],
+        friendlyTitle: 'שפת עיצוב בהירה ואביזרים פיננסיים',
+        whyItMatters: 'מטבעות ברורים, גרף תקציב פשוט ודמות מלווה חיובית הופכים כסף לנושא נגיש ומהנה.',
+        whatToWrite: 'בחרו סגנון עיצוב ותארו את המוצרים, המטבעות והדמות המנחה.',
+        ageTip: 'השתמשו בצבעי ניגוד ברורים: ירוק ליתרה בפלוס, ענבר לאזהרת תקציב.',
+        examples: [
+          { id: 'fe6-ex', label: 'דלפק בהיר ומנחה פיננסי', description: 'נקי ומזמין לכיתה', patch: { artStyle: 'מצויר וצבעוני', characterAndBg: 'סביבה בהירה עם אייקוני מטבעות, טבלת תקציב נקייה ומדריכה כלכלית חברותית.' } },
+        ],
+      },
+      7: {
+        stepNum: 7,
+        guideSectionId: STEP_GUIDE_IDS[7],
+        friendlyTitle: 'הנחיה מזמינה ושמירה על פרטיות',
+        whyItMatters: 'מחשבה פיננסית דורשת נחת ובדיקה — וחשוב להזכיר לא להכניס פרטים אמיתיים.',
+        whatToWrite: 'הסבירו איך לוחצים/מחשבים והזמינו את התלמידים לחשוב כמו צרכנים חכמים.',
+        ageTip: 'בכיתה ו׳ הזכירו שבפעילות משתמשים רק בנתונים מדומים (בלי סיסמאות אמיתיות).',
+        examples: [
+          { id: 'fe7-ex', label: 'פתיח מזמין + בקרים ברורים', description: 'מוכן לתלמידים', patch: { controls: 'לחיצה לבחירת פריטים, כפתורי השוואה ומחשבון עזר מובנה', tutorialText: 'עצרו לרגע, בדקו את המספרים ואת האותיות הקטנות — כאן לומדים להחליט בחוכמה עם כל תקציב!' } },
+        ],
+      },
+    },
+  },
 ];
+
+export interface FinancialGradeCurriculumAnchor {
+  id: string;
+  label: string;
+  subLabel: string;
+  patch: Partial<GamePromptWizardState>;
+}
+
+export interface FinancialGradeProfile {
+  grade: FinancialGradeLevel;
+  label: string;
+  shortLabel: string;
+  themeTitle: string;
+  developmentalFocus: string;
+  mathSkills: string;
+  finalDeliverable: string;
+  extraPromptRule: string;
+  curriculumAnchors: FinancialGradeCurriculumAnchor[];
+  defaults: {
+    gameName: string;
+    gameSummary: string;
+    realWorldGame: string;
+    digitalTwist: string;
+    winCondition: string;
+    conflictObstacle: string;
+    loseCondition: string;
+    easyLevel: string;
+    mediumLevel: string;
+    hardLevel: string;
+    characterAndBg: string;
+    controls: string;
+    tutorialText: string;
+  };
+  simulatorSample: {
+    topicBadge: string;
+    promptTitle: string;
+    statLeft: string;
+    statRight: string;
+    optionA: string;
+    optionB: string;
+    insightLine: string;
+  };
+  stepHelpTips: Record<number, string>;
+  stepHelpExamples: Record<number, GeneratorStepStudentHelp['examples']>;
+}
+
+export const FINANCIAL_GRADE_LEVELS: readonly FinancialGradeLevel[] = [
+  "ג'",
+  "ד'",
+  "ה'",
+  "ו'",
+] as const;
+
+export function normalizeFinancialGradeLevel(raw?: string): FinancialGradeLevel {
+  const cleaned = (raw || '').trim().replace(/׳/g, "'");
+  if (cleaned === "ד'" || cleaned === "ה'" || cleaned === "ו'") {
+    return cleaned;
+  }
+  return "ג'";
+}
+
+export const FINANCIAL_GRADE_PROFILES: Record<FinancialGradeLevel, FinancialGradeProfile> = {
+  "ג'": {
+    grade: "ג'",
+    label: 'כיתה ג׳',
+    shortLabel: 'ג׳',
+    themeTitle: 'עולם הכסף, עבודה ובחירה ראשונית',
+    developmentalFocus:
+      'מעבר מתפיסה של "כסף קסום" להבנה שמשאבים נוצרים מעבודה ושאפשר להבחין בין רצון לצורך.',
+    mathSkills: 'מנייה, שטרות ומטבעות, מחיר ועודף, מיון והנמקה',
+    finalDeliverable: '"מילון הכסף שלי" או תערוכת אמצעי תשלום כיתתית',
+    extraPromptRule:
+      'שלב המחשה של שטרות ומטבעות בישראל (1, 2, 5, 10, 20, 50 ש״ח), לוח מיון "צורך מול רצון" (אי בודד) ומסלול אמצעי תשלום היסטוריים (מטבע חשמונאי עד ימינו), ללא קישורים חיצוניים הדורשים הזדהות.',
+    curriculumAnchors: [
+      {
+        id: 'fg-g-coins',
+        label: 'מטבעות ושטרות בזמן',
+        subLabel: 'חשמונאים עד ימינו + קופה ועודף',
+        patch: {
+          gameName: 'מוזיאון הכסף של כיתה ג׳',
+          gameSummary: 'יוצאים למסע בזמן ממטבעות החשמונאים ועד שטרות ישראל החדשים, ומתרגלים הרכבת סכומים והחזרת עודף.',
+          realWorldGame: 'תערוכת מטבעות ושטרות וקופה במכולת',
+          digitalTwist: 'ציר זמן לחיץ של אמצעי תשלום + מגש מטבעות לחישוב עודף בזמן אמת',
+        },
+      },
+      {
+        id: 'fg-g-work',
+        label: 'אמא ואבא בעבודה',
+        subLabel: 'מקצועות, תרומה והכנסה',
+        patch: {
+          gameName: 'איך כסף נולד? יום בעבודה ובקהילה',
+          gameSummary: 'פוגשים מקצועות שונים בקהילה, מגלים איך עבודה יוצרת הכנסה ומחלקים הכנסה לצורכי הבית.',
+          realWorldGame: 'מקצועות בקהילה וניהול קופה משפחתית בסיסית',
+          digitalTwist: 'דמויות מספרות על מקצוען ומד קופה שממחיש איך הכנסה הופכת למוצרים חיוניים',
+        },
+      },
+      {
+        id: 'fg-g-island',
+        label: 'מה לוקחים לאי בודד?',
+        subLabel: 'צורך מול רצון + נימוק',
+        patch: {
+          gameName: 'האתגר באי הבודד · צורך מול רצון',
+          gameSummary: 'אורזים מקום מוגבל לאי בודד: ממיינים פריטים לצורך חיוני מול רצון ומנמקים כל בחירה.',
+          realWorldGame: 'אריזת תיק חירום וקנייה ראשונה',
+          digitalTwist: 'כרטיסי מיון גרור-ושחרר + קופסת נימוק קצר ומילון הכסף שלי בסיום',
+        },
+      },
+    ],
+    defaults: {
+      gameName: 'חכמים בכסף · תערוכת המטבעות והאי הבודד',
+      gameSummary:
+        'פעילות לכיתה ג׳ על התפתחות הכסף ממטבעות קדומים ועד היום, הקשר בין עבודה להכנסה ובחירה חכמה בין צורך לרצון.',
+      realWorldGame: 'קנייה יומיומית במכולת ומיון ציוד לאי בודד',
+      digitalTwist:
+        'ציר זמן לחיץ ממטבע חשמונאי לשטר חדש + קופת עודף שמראה בדיוק כמה חסר או נשאר',
+      winCondition:
+        'למיין נכון צרכים מול רצונות, לחשב עודף מדויק ולהשלים את מילון הכסף הכיתתי',
+      conflictObstacle:
+        'להבחין מתי מוצר הוא צורך אמיתי ומתי הוא רצון, ולמצוא הרכבים שונים של שטרות ומטבעות לאותו מחיר',
+      loseCondition:
+        'כשטועים בעודף או במיון, מופיע רמז מאויר עם פירוק למטבעות 1, 2, 5, 10 ש״ח ומתקנים בשמחה',
+      easyLevel:
+        'שלב 1 (הכרות): מסע בזמן עם אמצעי תשלום — סחר חליפין, מטבע חשמונאי, שטרות ומטבעות כיום',
+      mediumLevel:
+        'שלב 2 (מיון והנמקה): אורזים מזוודה לאי בודד ומפרידים בין צרכים חיוניים לרצונות',
+      hardLevel:
+        'שלב 3 (קופה ועודף + מילון): מרכיבים סל קניות מצרכי הבית, בוחרים שטר מתאים, מחשבים עודף ומסכמים ב"מילון הכסף שלי"',
+      characterAndBg:
+        'שולחן תערוכה בהיר ומאויר עם מטבעות ושטרות צבעוניים, תמונות עבודה בקהילה ודמות ינשוף פיננסי חברותי.',
+      controls: 'גרירה או לחיצה על מטבעות וכרטיסי פריטים + כפתור "בדוק עודף"',
+      tutorialText:
+        'ברוכים הבאים לכיתה ג׳ בעולם הכסף! גלו מאיפה מגיע כסף, הפרידו בין צורך לרצון וחשבו עודף כמו מומחים.',
+    },
+    simulatorSample: {
+      topicBadge: 'כיתה ג׳ · צורך מול רצון ועודף',
+      promptTitle: 'קופת האי הבודד (20 ₪)',
+      statLeft: 'צורך: מים 6 ₪',
+      statRight: 'עודף: 14 ₪',
+      optionA: 'לחם ומים (צורך)',
+      optionB: 'משחק לוח (רצון)',
+      insightLine: 'תוצר מסכם: מילון הכסף שלי',
+    },
+    stepHelpTips: {
+      1: 'בכיתה ג׳ שומרים על מושגים מוחשיים וקרובים לילד: כסף שעובדים עבורו, שטרות ומטבעות, עודף וצורך מול רצון.',
+      4: 'בקשו מהתלמידים לנמק במשפט קצר למה פריט הוא "צורך" ולא "רצון", ובדקו חישוב עודף פשוט.',
+      5: 'שלבו בתחנה 3 הפקה של "מילון הכסף שלי" או תערוכת אמצעי תשלום.',
+    },
+    stepHelpExamples: {
+      1: [
+        { id: 'fg-g-1a', label: 'מוזיאון הכסף (חשמונאים -> ימינו)', description: 'התפתחות הכסף ועודף', patch: { gameName: 'מוזיאון הכסף של כיתה ג׳', gameSummary: 'חוקרים אמצעי תשלום ממטבעות קדומים ועד שטרות חדשים ומתרגלים מחיר ועודף.' } },
+        { id: 'fg-g-1b', label: 'מה לוקחים לאי בודד?', description: 'צורך מול רצון והנמקה', patch: { gameName: 'המזוודה לאי הבודד', gameSummary: 'ממיינים פריטים לצורך חיוני מול רצון, מנמקים בחירה ובונים את מילון הכסף.' } },
+      ],
+      5: [
+        { id: 'fg-g-5a', label: 'מדרג ג׳ (כסף -> אי בודד -> עודף)', description: 'תואם סילבוס כיתה ג׳', patch: { easyLevel: 'שלב 1: אמצעי תשלום לאורך הזמן ועבודה בקהילה', mediumLevel: 'שלב 2: מיון צורך מול רצון והנמקה באי הבודד', hardLevel: 'שלב 3: קנייה במטבעות ושטרות, חישוב עודף ומילון הכסף' } },
+      ],
+    },
+  },
+  "ד'": {
+    grade: "ד'",
+    label: 'כיתה ד׳',
+    shortLabel: 'ד׳',
+    themeTitle: 'צרכנות נבונה, חשבון וחיסכון ראשוני',
+    developmentalFocus:
+      'חיבור בין מיומנויות חשבון בסיסיות לבין קבלת החלטות צרכניות נבונות וחיסכון מכוון מטרה.',
+    mathSkills: 'השוואת מחירים, עלות ליחידה, הנחות פשוטות, תקציב קבוע',
+    finalDeliverable: 'תכנון "קניית ילקוט מאוזנת" במסגרת תקציב נתון והצגת נימוקים',
+    extraPromptRule:
+      'שלב השוואת מחירים בין שתי חלופות (כולל חישוב מחיר ליחידה והנחות של 10%/20%/חצי מחיר), הכרות עם "כוכבים בארנק" (חלופות למזומן) ומד יעד חיסכון שבועי.',
+    curriculumAnchors: [
+      {
+        id: 'fg-d-bag',
+        label: 'איך מכינים ילקוט?',
+        subLabel: 'תכנון בתקציב קבוע + הנמקה',
+        patch: {
+          gameName: 'האתגר: מכינים ילקוט בתקציב חכם',
+          gameSummary: 'משווים מחירים לילקוט, מחברות וכלי כתיבה בתקציב קבוע של 180 ש״ח, בודקים עלות ליחידה ומנמקים.',
+          realWorldGame: 'קניית ציוד לבית הספר בתחילת שנה',
+          digitalTwist: 'מד תקציב חי + מחשבון עלות ליחידה לכל מארז מחברות או עפרונות',
+        },
+      },
+      {
+        id: 'fg-d-stars',
+        label: 'כוכבים בארנק',
+        subLabel: 'חלופות לתשלום במזומן',
+        patch: {
+          gameName: 'כוכבים בארנק · איך משלמים חכם?',
+          gameSummary: 'לומדים להשוות בין תשלום במזומן, שובר וכרטיס נטען ומבינים שכל תשלום יורד מאותו תקציב.',
+          realWorldGame: 'תשלום בחנות במזומן מול אמצעי תשלום מתקדם',
+          digitalTwist: 'סימולטור ארנק שמראה שהיתרה יורדת גם כשמשלמים בכרטיס או בארנק דיגיטלי',
+        },
+      },
+      {
+        id: 'fg-d-save',
+        label: 'יעד חיסכון והנחות',
+        subLabel: 'דחיית סיפוקים + עלות ליחידה',
+        patch: {
+          gameName: 'משימת החיסכון · לקנות או לחכות?',
+          gameSummary: 'קובעים יעד חיסכון קצר-טווח, מחשבים הנחות פשוטות ועלות ליחידה ומנצחים בדחיית סיפוקים.',
+          realWorldGame: 'קנייה של פיתויים קטנים מול חיסכון ליעד גדול',
+          digitalTwist: 'מד התקדמות שבועי לקופת החיסכון + השוואה מה משתלם יותר ליחידה',
+        },
+      },
+    ],
+    defaults: {
+      gameName: 'האתגר: קניית ילקוט מאוזנת וחיסכון חכם',
+      gameSummary:
+        'פעילות לכיתה ד׳: השוואת מחירים, חישוב עלות ליחידה והנחות פשוטות, הכרות עם אמצעי תשלום ("כוכבים בארנק") ועמידה בתקציב קבוע.',
+      realWorldGame: 'תכנון קניית ילקוט וציוד לימודי לחזרה לבית הספר',
+      digitalTwist:
+        'סל קניות אינטראקטיבי עם תקציב קבוע (180 ₪), מד השוואת מחיר ליחידה ומעקב חיסכון שבועי',
+      winCondition:
+        'להשלים את רשימת הילקוט בתוך התקציב, למצוא את העלות המשתלמת ליחידה ולהשאיר יתרה ליעד החיסכון',
+      conflictObstacle:
+        'להבדיל בין מארז זול במבט ראשון לבין מחיר ליחידה משתלם באמת, ולא להתפתות למוצר יקר שעובר את התקציב',
+      loseCondition:
+        'כשחוצים את התקציב, המערכת מסמנת איזה פריט גרם לחריגה ומציגה חישוב "עלות ליחידה" כדי להחליף בחוכמה',
+      easyLevel:
+        'שלב 1 ("כוכבים בארנק"): התאמת אמצעי תשלום מושכל ובדיקת תמורה למחיר',
+      mediumLevel:
+        'שלב 2 (צרכנות וחשבון): השוואת מחירים, עלות ליחידה במארזים וחישוב הנחות פשוטות',
+      hardLevel:
+        'שלב 3 (הילקוט והחיסכון): בניית סל ילקוט מאוזן בתקציב נתון + עמידה ביעד חיסכון שבועי ונימוק',
+      characterAndBg:
+        'חנות ציוד לימודי בהירה עם מחברות, ילקוטים, תגי הנחה גדולים ודף עזר לחישוב מחיר ליחידה.',
+      controls: 'בחירת פריטים להשוואה, הקלדת עלות ליחידה והוספה לילקוט',
+      tutorialText:
+        'ברוכים הבאים לכיתה ד׳! בדקו כמה עולה כל מחברת ליחידה, אל תסתנוורו מהנחה — ובנו ילקוט מאוזן בתקציב!',
+    },
+    simulatorSample: {
+      topicBadge: 'כיתה ד׳ · השוואה ותקציב',
+      promptTitle: 'ילקוט מאוזן · תקציב 180 ₪',
+      statLeft: 'נותר בארנק: 45 ₪',
+      statRight: 'יעד חיסכון: 80%',
+      optionA: '5 מחברות ב-20 ₪ (4 ₪ ליח׳)',
+      optionB: '3 מחברות ב-15 ₪ (5 ₪ ליח׳)',
+      insightLine: 'תוצר מסכם: תכנון ילקוט מאוזנת',
+    },
+    stepHelpTips: {
+      1: 'בכיתה ד׳ מחברים בין חשבון (עלות ליחידה, הנחות פשוטות, תקציב קבוע) לצרכנות נבונה ודחיית סיפוקים.',
+      4: 'כדאי להכניס התלבטות אמיתית: מארז זול עם פחות יחידות מול מארז שיוצא זול יותר ליחידה.',
+      5: 'שלבו בתחנה 3 תכנון "קניית ילקוט מאוזנת" עם נימוק ושמירה על יעד החיסכון.',
+    },
+    stepHelpExamples: {
+      1: [
+        { id: 'fg-d-1a', label: 'תכנון קניית ילקוט מאוזנת', description: 'תקציב קבוע ועלות ליחידה', patch: { gameName: 'מומחי הילקוט המאוזן', gameSummary: 'משווים מחירים, מחשבים עלות ליחידה והנחות פשוטות ומרכיבים ילקוט מלא בתקציב נתון.' } },
+        { id: 'fg-d-1b', label: 'כוכבים בארנק ויעד חיסכון', description: 'אמצעי תשלום ודחיית סיפוקים', patch: { gameName: 'כוכבים בארנק · חוסכים למטרה', gameSummary: 'מגלים מהן חלופות המזומן, עוקבים אחר יעד חיסכון שבועי ומתאמנים בדחיית סיפוקים.' } },
+      ],
+      5: [
+        { id: 'fg-d-5a', label: 'מדרג ד׳ (תשלום -> השוואה -> ילקוט)', description: 'תואם סילבוס כיתה ד׳', patch: { easyLevel: 'שלב 1: אמצעי תשלום חכמים ("כוכבים בארנק")', mediumLevel: 'שלב 2: השוואת מחירים, עלות ליחידה והנחות פשוטות', hardLevel: 'שלב 3: תכנון ילקוט בתקציב קבוע + יעד חיסכון שבועי' } },
+      ],
+    },
+  },
+  "ה'": {
+    grade: "ה'",
+    label: 'כיתה ה׳',
+    shortLabel: 'ה׳',
+    themeTitle: 'תקציב, הגינות צרכנית והתנהגות כלכלית',
+    developmentalFocus:
+      'פיתוח חשיבה ביקורתית מול פרסומות, הבנת מאזן הכנסות־הוצאות והיכרות עם מוסדות פיננסיים.',
+    mathSkills: 'אחוזים בסיסיים, ממוצעים, ייצוג נתונים, ניהול בלת״מים',
+    finalDeliverable: 'סימולציית תקציב משפחתי או חופשה עם תגובה לבלת״ם',
+    extraPromptRule:
+      'שלב ניתוח פרסומת וזיהוי אותיות קטנות/הטיה צרכנית ("שחק אותה צרכן"), חישובי אחוזים/ממוצעים של הגינות צרכנית, טבלת פלוס/מינוס עם אירוע בלת״ם מפתיע ומושגי בנק אינטואיטיביים (חשבון, ריבית ועמלה).',
+    curriculumAnchors: [
+      {
+        id: 'fg-h-vacation',
+        label: 'עוברים את החופשה בפלוס',
+        subLabel: 'תקציב + אירוע בלת״ם',
+        patch: {
+          gameName: 'עוברים את החופשה בפלוס!',
+          gameSummary: 'מתכננים חופשה או תקציב משפחתי עם הכנסות והוצאות, שומרים רזרבה ומתמודדים עם אירוע בלת״ם.',
+          realWorldGame: 'תכנון חופשה משפחתית עם תקלה מפתיעה בדרך',
+          digitalTwist: 'מד מאזן פלוס/מינוס חי, גרף חלוקת הוצאות וקלף "בלת״ם מפתיע" לניהול סיכון',
+        },
+      },
+      {
+        id: 'fg-h-consumer',
+        label: 'שחק אותה צרכן',
+        subLabel: 'פרסומות, הטיות ואותיות קטנות',
+        patch: {
+          gameName: 'שחק אותה צרכן · בלשי הפרסומות',
+          gameSummary: 'מגלים מלכודות שיווק, מבצעים "מפתים" ואותיות קטנות, ומחשבים באחוזים וממוצעים מה הוגן באמת.',
+          realWorldGame: 'קריאת שלטי מבצע מפתים ופרסומות לצעירים',
+          digitalTwist: 'כפתור "זכוכית מגדלת לאותיות הקטנות" + מחשבון אחוזים לבדיקת ההנחה האמיתית',
+        },
+      },
+      {
+        id: 'fg-h-bank',
+        label: 'הבנק ומספרים הוגנים',
+        subLabel: 'חשבון, ריבית, עמלה ואחוזים',
+        patch: {
+          gameName: 'סודות הבנק וחשבון להגינות',
+          gameSummary: 'מכירים את מערכת הבנקאות (חשבון, ריבית ועמלה) ומחשבים ממוצעים וייצוג נתונים להחלטות הוגנות.',
+          realWorldGame: 'ביקור בחשבון הבנק והשוואת דמי ניהול וריבית',
+          digitalTwist: 'לוח הדמיית חשבון שמראה איך ריבית או עמלה משפיעות באחוזים לאורך זמן',
+        },
+      },
+    ],
+    defaults: {
+      gameName: 'עוברים את החופשה בפלוס · צרכנות ותקציב',
+      gameSummary:
+        'פעילות לכיתה ה׳: ביקורת פרסומות ואותיות קטנות ("שחק אותה צרכן"), חישובי אחוזים וממוצעים, מושגי בנק בסיסיים וניהול תקציב עם בלת״ם.',
+      realWorldGame: 'בניית תקציב חופשה משפחתית תוך סינון מבצעים מפתים',
+      digitalTwist:
+        'זכוכית מגדלת לחשיפת אותיות קטנות + סימולטור תקציב עם מאזן פלוס/מינוס והתראה על בלת״ם',
+      winCondition:
+        'לסיים את החופשה או החודש במאזן פלוס, לא ליפול למלכודות פרסום ולכסות את אירוע הבלת״ם מרזרבת החיסכון',
+      conflictObstacle:
+        'פרסומות מטעות, מבצעים עם אותיות קטנות, ואירוע בלתי צפוי (בלת״ם) שמאיים להכניס את התקציב למינוס',
+      loseCondition:
+        'כניסה למינוס או נפילה בפח פרסום פותחת הסבר על ריבית/עמלה ואחוזי מבצע, ומאפשרת לאזן מחדש סעיף אחר',
+      easyLevel:
+        'שלב 1 (בלשי פרסומות): זיהוי הטיות, מבצעים מפתים ואותיות קטנות בעזרת אחוזים בסיסיים',
+      mediumLevel:
+        'שלב 2 (חשבון ובנקאות): השוואת ממוצעים ונתונים והיכרות אינטואיטיבית עם חשבון בנק, ריבית ועמלה',
+      hardLevel:
+        'שלב 3 (סימולציית החופשה): ניהול תקציב חופשה עם סעיפי הוצאות ואירוע בלת״ם תוך שמירה על פלוס',
+      characterAndBg:
+        'לוח תכנון חופשה מודרני עם גרף הוצאות צבעוני, מד פלוס/מינוס, כרטיסיות מבצע ודמות מלווה ביקורתית ומעודדת.',
+      controls: 'הפעלת זכוכית מגדלת בפרסומת, שינוי תקציב בסליידרים ותגובה לבלת״ם',
+      tutorialText:
+        'ברוכים הבאים לכיתה ה׳! חשפו את האותיות הקטנות, שמרו כסף בצד לבלת״ם וודאו שאתם מסיימים בפלוס!',
+    },
+    simulatorSample: {
+      topicBadge: 'כיתה ה׳ · תקציב, בלת״ם ובנק',
+      promptTitle: 'מאזן חופשה · רזרבה לבלת״ם',
+      statLeft: 'יתרה: +240 ₪',
+      statRight: 'הנחה: 15%',
+      optionA: 'שמור 150 ₪ לבלת״ם',
+      optionB: 'בדוק אותיות קטנות',
+      insightLine: 'תוצר מסכם: סימולציית חופשה בפלוס',
+    },
+    stepHelpTips: {
+      1: 'בכיתה ה׳ הדגש הוא על חשיבה ביקורתית מול פרסומות, אחוזים וממוצעים, פלוס/מינוס ואירועי בלת״ם.',
+      4: 'כדאי להכניס קלף "בלת״ם" מפתיע באמצע הסימולציה כדי לבדוק אם השארנו רזרבה.',
+      5: 'שלבו בתחנה 3 סימולציית תקציב חופשה או משפחה שמסתיימת בפלוס למרות הבלת״ם.',
+    },
+    stepHelpExamples: {
+      1: [
+        { id: 'fg-h-1a', label: 'עוברים את החופשה בפלוס', description: 'תקציב, רזרבה ובלת״ם', patch: { gameName: 'עוברים את החופשה בפלוס', gameSummary: 'מתכננים תקציב חופשה מאוזן, שומרים בצד לבלת״ם ומבדילים בין פלוס למינוס.' } },
+        { id: 'fg-h-1b', label: 'שחק אותה צרכן והבנק', description: 'אותיות קטנות, אחוזים וריבית', patch: { gameName: 'שחק אותה צרכן · סודות ההגינות', gameSummary: 'חושפים פרסומות מטעות ואותיות קטנות, מחשבים אחוזים ומבינים ריבית ועמלה בבנק.' } },
+      ],
+      5: [
+        { id: 'fg-h-5a', label: 'מדרג ה׳ (פרסומת -> בנק -> בלת״ם)', description: 'תואם סילבוס כיתה ה׳', patch: { easyLevel: 'שלב 1: זיהוי הטיות ואותיות קטנות בפרסומות ("שחק אותה צרכן")', mediumLevel: 'שלב 2: חישוב אחוזים וממוצעים + היכרות עם בנק, ריבית ועמלה', hardLevel: 'שלב 3: סימולציית תקציב חופשה בפלוס עם אירוע בלת״ם' } },
+      ],
+    },
+  },
+  "ו'": {
+    grade: "ו'",
+    label: 'כיתה ו׳',
+    shortLabel: 'ו׳',
+    themeTitle: 'אזרחות כלכלית, דיגיטל ותכנון עתידי',
+    developmentalFocus:
+      'ראייה מערכתית רחבה — מהבית והסביבה הדיגיטלית אל הכלכלה הציבורית והאחריות האזרחית.',
+    mathSkills: 'חלוקת תקציב יחסית, עלות כוללת (משלוח/החזרות), ניהול סיכונים',
+    finalDeliverable: '"פרלמנט התקציב הכיתתי" — חלוקת תקציב לפרויקטים קהילתיים והצגת תמחור',
+    extraPromptRule:
+      'שלב בדיקת קנייה בטוחה באינטרנט (סימני אבטחה, פרטיות, עלות כוללת עם משלוח והחזרות), הדמיית תקציב המדינה או פרלמנט כיתתי (חלוקת אחוזים בין חינוך, בריאות, ביטחון, רווחה וסביבה) ושיקול צריכה בת־קיימא ("עלות אמיתית", יד שנייה ושיתוף). הדגש בטיחות ופרטיות ללא הזנת פרטים אמיתיים.',
+    curriculumAnchors: [
+      {
+        id: 'fg-v-parliament',
+        label: 'פרלמנט התקציב הכיתתי',
+        subLabel: 'מסים, עדיפויות וחלוקה יחסית',
+        patch: {
+          gameName: 'פרלמנט התקציב הכיתתי והמדינה',
+          gameSummary: 'נבחרי הפרלמנט מחלקים תקציב יחסי בין חינוך, בריאות, ביטחון, רווחה וקיימות ומציגים תמחור מנומק.',
+          realWorldGame: 'תקציב המדינה וסדרי עדיפויות קהילתיים בבית הספר',
+          digitalTwist: 'סליידרים יחסיים באחוזים שמעדכנים גרף תקציב חי ומד שביעות רצון קהילתית',
+        },
+      },
+      {
+        id: 'fg-v-safe',
+        label: 'קנייה בטוחה באינטרנט',
+        subLabel: 'פרטיות, הונאות ועלות כוללת',
+        patch: {
+          gameName: 'בלשי הקנייה הבטוחה ברשת',
+          gameSummary: 'משווים מוכרים באינטרנט, מזהים אתרים חשודים ושומרים על פרטיות, ומחשבים עלות כוללת עם דמי משלוח והחזרה.',
+          realWorldGame: 'השוואת הזמנות מחנויות אונליין שונות',
+          digitalTwist: 'סורק בטיחות אתר (https, ביקורות, פרטיות) + מחשבון עלות כוללת כולל משלוח',
+        },
+      },
+      {
+        id: 'fg-v-sustain',
+        label: 'צריכה בת־קיימא ועתיד',
+        subLabel: '"עלות אמיתית", יד שנייה וסיכונים',
+        patch: {
+          gameName: 'המחיר האמיתי · כלכלה מקיימת',
+          gameSummary: 'בודקים מהי ה"עלות האמיתית" של מוצרים לסביבה ולחברה, משווים יד שנייה ושיתוף ומתכננים חיסכון לטווח בינוני.',
+          realWorldGame: 'בחירה בין מוצר חדש מהיר למוצר יד שנייה או תיקון ושיתוף',
+          digitalTwist: 'מד טביעת רגל סביבתית + טבלת ניהול סיכונים וחיסכון לטווח בינוני',
+        },
+      },
+    ],
+    defaults: {
+      gameName: 'פרלמנט התקציב וקנייה בטוחה ברשת',
+      gameSummary:
+        'פעילות לכיתה ו׳: קנייה בטוחה באינטרנט ועלות כוללת, צריכה בת־קיימא ("עלות אמיתית"), תקציב המדינה ופרויקט פרלמנט התקציב הכיתתי.',
+      realWorldGame: 'הזמנה מחנות מקוונת וישיבת פרלמנט לתקצוב פרויקטים בקהילה',
+      digitalTwist:
+        'מחשבון עלות כוללת (מחיר + משלוח + קיימות) + לוח חלוקת תקציב יחסית באחוזים לפרלמנט הכיתתי',
+      winCondition:
+        'לזהות קנייה בטוחה ומשתלמת בעלות כוללת אמיתית, ולאזן את תקציב הפרלמנט ב-100% עם הצעת תמחור מנומקת',
+      conflictObstacle:
+        'אתר מתחזה או דמי משלוח והחזרה נסתרים, והמתח בהחלטה איך לחלק משאב מוגבל בין בריאות, חינוך, ביטחון ורווחה',
+      loseCondition:
+        'בבחירה לא בטוחה או בחריגה מ-100% התקציב מופיעה התראה מסבירה על הסיכון או סדר העדיפויות ומכוונים מחדש',
+      easyLevel:
+        'שלב 1 (דיגיטל בטוח): בדיקת פרטיות, הונאות, השוואת מוכרים וחישוב עלות כוללת (כולל משלוח והחזרות)',
+      mediumLevel:
+        'שלב 2 (עלות אמיתית וקיימות): בחירה בין חדש, יד שנייה ושיתוף + תכנית חיסכון וניהול סיכונים',
+      hardLevel:
+        'שלב 3 (פרלמנט התקציב): חלוקת תקציב יחסית ממסים בין חינוך, בריאות, ביטחון ורווחה והגנה על הצעת התמחור',
+      characterAndBg:
+        'אולם פרלמנט כיתתי וממשק חנות מקוונת נקיים, גרף עמודות/עוגה לחלוקת תקציב ומד בטיחות סייבר.',
+      controls: 'בדיקת סימני אבטחה, סליידרי אחוזי תקציב ולוח הצגת תמחור',
+      tutorialText:
+        'ברוכים הבאים לכיתה ו׳ — אזרחים כלכליים! השוו עלות כוללת, שמרו על פרטיות ברשת וחלקו את תקציב הפרלמנט באחריות.',
+    },
+    simulatorSample: {
+      topicBadge: 'כיתה ו׳ · דיגיטל ופרלמנט תקציב',
+      promptTitle: 'חלוקת תקציב · 100% מאוזן',
+      statLeft: 'חינוך ובריאות: 55%',
+      statRight: 'עלות+משלוח: 94 ₪',
+      optionA: 'בדוק מוכר ודמי משלוח',
+      optionB: 'הצבע בפרלמנט הכיתתי',
+      insightLine: 'תוצר מסכם: פרלמנט תקציב ותמחור',
+    },
+    stepHelpTips: {
+      1: 'בכיתה ו׳ עוברים לראייה מערכתית: בטיחות ועלות כוללת ברשת, קיימות, מסים ותקציב ציבורי.',
+      4: 'כדאי לכלול מתח אמיתי: מחיר זול שמוסיף משלוח יקר/סיכון פרטיות, או העלאת סעיף אחד על חשבון אחר בפרלמנט.',
+      5: 'שלבו בתחנה 3 את "פרלמנט התקציב הכיתתי" שבו התלמיד מציג תמחור ומגן על ההחלטה.',
+    },
+    stepHelpExamples: {
+      1: [
+        { id: 'fg-v-1a', label: 'פרלמנט התקציב הכיתתי', description: 'מסים וסדרי עדיפויות', patch: { gameName: 'פרלמנט התקציב הכיתתי', gameSummary: 'חברי הפרלמנט מחלקים תקציב יחסי בין חינוך, בריאות, ביטחון, רווחה ופרויקט קהילתי ומציגים תמחור.' } },
+        { id: 'fg-v-1b', label: 'קנייה בטוחה וקיימות ברשת', description: 'הונאות, משלוח ויד שנייה', patch: { gameName: 'צרכנות בטוחה ומקיימת ברשת', gameSummary: 'מזהים הונאות רשת, מחשבים עלות כוללת עם משלוח ובוחנים צריכה בת־קיימא ויד שנייה.' } },
+      ],
+      5: [
+        { id: 'fg-v-5a', label: 'מדרג ו׳ (רשת בטוחה -> קיימות -> פרלמנט)', description: 'תואם סילבוס כיתה ו׳', patch: { easyLevel: 'שלב 1: קנייה בטוחה ברשת (פרטיות, הונאות, משלוח והחזרות)', mediumLevel: 'שלב 2: צריכה בת־קיימא, "עלות אמיתית", יד שנייה וניהול סיכונים', hardLevel: 'שלב 3: פרלמנט התקציב — חלוקה יחסית (חינוך/בריאות/ביטחון/רווחה) ותמחור' } },
+      ],
+    },
+  },
+};
+
+export function getFinancialGradeProfile(
+  grade?: FinancialGradeLevel | string
+): FinancialGradeProfile {
+  return FINANCIAL_GRADE_PROFILES[normalizeFinancialGradeLevel(grade)];
+}
+
+function matchesAnyGradePresetValue(
+  currentValue: string,
+  picker: (p: FinancialGradeProfile) => string,
+  trackDefault?: string
+): boolean {
+  const trimmed = (currentValue || '').trim();
+  if (!trimmed) return true;
+  if (trackDefault && trimmed === trackDefault.trim()) return true;
+  return FINANCIAL_GRADE_LEVELS.some((g) => picker(FINANCIAL_GRADE_PROFILES[g]).trim() === trimmed);
+}
+
+export function applyFinancialGradeToWizardState(
+  prev: GamePromptWizardState,
+  nextGrade: FinancialGradeLevel
+): GamePromptWizardState {
+  const normalizedNext = normalizeFinancialGradeLevel(nextGrade);
+  const nextProfile = FINANCIAL_GRADE_PROFILES[normalizedNext];
+  const track = MAGIC_CREATION_TRACK_MAP['financial-edu'];
+
+  const pickUpdated = (
+    currentValue: string,
+    picker: (p: FinancialGradeProfile) => string,
+    trackDefault?: string
+  ): string => {
+    return matchesAnyGradePresetValue(currentValue, picker, trackDefault)
+      ? picker(nextProfile)
+      : currentValue;
+  };
+
+  return {
+    ...prev,
+    creationType: 'financial-edu',
+    financialGrade: normalizedNext,
+    gameName: pickUpdated(prev.gameName, (p) => p.defaults.gameName),
+    gameSummary: pickUpdated(prev.gameSummary, (p) => p.defaults.gameSummary),
+    realWorldGame: pickUpdated(prev.realWorldGame, (p) => p.defaults.realWorldGame),
+    digitalTwist: pickUpdated(prev.digitalTwist, (p) => p.defaults.digitalTwist),
+    winCondition: pickUpdated(prev.winCondition, (p) => p.defaults.winCondition),
+    conflictObstacle: pickUpdated(prev.conflictObstacle, (p) => p.defaults.conflictObstacle),
+    loseCondition: pickUpdated(prev.loseCondition, (p) => p.defaults.loseCondition),
+    easyLevel: pickUpdated(prev.easyLevel, (p) => p.defaults.easyLevel, track?.defaults.easyLevel),
+    mediumLevel: pickUpdated(prev.mediumLevel, (p) => p.defaults.mediumLevel, track?.defaults.mediumLevel),
+    hardLevel: pickUpdated(prev.hardLevel, (p) => p.defaults.hardLevel, track?.defaults.hardLevel),
+    characterAndBg: pickUpdated(prev.characterAndBg, (p) => p.defaults.characterAndBg),
+    controls: pickUpdated(prev.controls, (p) => p.defaults.controls, track?.defaults.controls),
+    tutorialText: pickUpdated(prev.tutorialText, (p) => p.defaults.tutorialText),
+  };
+}
 
 export const MAGIC_CREATION_TRACK_MAP: Record<MagicCreationType, CreationTrackConfig> =
   MAGIC_CREATION_TRACKS.reduce(
@@ -2320,12 +2999,18 @@ export function getCreationTrackConfig(type?: MagicCreationType): CreationTrackC
 
 export function createDefaultWizardState(
   creationType: MagicCreationType = 'game',
-  presentationFocus: PresentationFocus = 'research'
+  presentationFocus: PresentationFocus = 'research',
+  financialGrade: FinancialGradeLevel = "ג'"
 ): GamePromptWizardState {
   const track = getCreationTrackConfig(creationType);
+  const resolvedFinancialGrade = normalizeFinancialGradeLevel(financialGrade);
+  const financialProfile =
+    track.id === 'financial-edu' ? FINANCIAL_GRADE_PROFILES[resolvedFinancialGrade] : null;
+
   return {
     creationType: track.id,
     presentationFocus: track.id === 'presentation' ? presentationFocus : undefined,
+    financialGrade: track.id === 'financial-edu' ? resolvedFinancialGrade : undefined,
     currentStep: 1,
     simulatorTab: 'menu',
     gameName: '',
@@ -2338,12 +3023,12 @@ export function createDefaultWizardState(
     winCondition: '',
     conflictObstacle: '',
     loseCondition: '',
-    easyLevel: track.defaults.easyLevel,
-    mediumLevel: track.defaults.mediumLevel,
-    hardLevel: track.defaults.hardLevel,
+    easyLevel: financialProfile ? financialProfile.defaults.easyLevel : track.defaults.easyLevel,
+    mediumLevel: financialProfile ? financialProfile.defaults.mediumLevel : track.defaults.mediumLevel,
+    hardLevel: financialProfile ? financialProfile.defaults.hardLevel : track.defaults.hardLevel,
     artStyle: track.defaults.artStyle,
     characterAndBg: '',
-    controls: track.defaults.controls,
+    controls: financialProfile ? financialProfile.defaults.controls : track.defaults.controls,
     tutorialText: '',
   };
 }
@@ -2406,6 +3091,9 @@ export function buildFinalPromptText(state: GamePromptWizardState): string {
         : 'נושא חקר לימודי'
       : '';
 
+  const financialProfile =
+    type === 'financial-edu' ? getFinancialGradeProfile(state.financialGrade) : null;
+
   const inspirationLine =
     state.isRealWorldBased === 'yes'
       ? `בהשראת "${state.realWorldGame.trim() || 'מקור מוכר'}" עם תוספת אינטראקטיבית: ${
@@ -2425,6 +3113,9 @@ export function buildFinalPromptText(state: GamePromptWizardState): string {
     english: `צור משחק ופעילות לימודית לשיעור אנגלית (English) המותאמת לתלמידי יסודי עם רמזי תמיכה בעברית בשם "${name}".`,
     'mafteach-halev': `צור פעילות חברתית-ערכית רגישה ומחברת לשיעור מפתח הלב לתלמידי יסודי בשם "${name}".`,
     'math-upper': `צור אתגר ומשחק מתמטיקה אינטראקטיבי המותאם לכיתות ד׳–ו׳ עם המחשות והסברי דרך בשם "${name}".`,
+    'financial-edu': `צור פעילות חינוך פיננסי אינטראקטיבית מותאמת לרמת ${
+      financialProfile?.label || 'כיתה ג׳'
+    } (${financialProfile?.themeTitle || 'עולם הכסף'}) בשם "${name}".`,
   };
 
   const layoutDesc = `${track.fields.cameraOptions[state.cameraView]} (${
@@ -2443,10 +3134,19 @@ export function buildFinalPromptText(state: GamePromptWizardState): string {
     english: `- ממשק תרגול באנגלית: תצוגת מילים ומשפטים באנגלית ביישור תקין משמאל לימין (LTR) לצד הנחיות ומשוב בעברית (RTL), איורים תואמים למילים וכפתור "Hint / רמז בעברית" זמין בכל שלב.`,
     'mafteach-halev': `- ממשק שיעור מפתח הלב: הצגת דילמה חברתית ברורה, בועת "מה הדמות מרגישה בלב?", אפשרויות תגובה מכבדות ללא שיפוטיות פוגענית וכפתור עצירה לדיון כיתתי פתוח.`,
     'math-upper': `- ממשק מתמטיקה ד׳–ו׳: המחשה חזותית לשברים/צורות/אחוזים, כפתור "דף טיוטה בצד" או פירוק שלבים, הצגת דרך הפתרון בעדינות בטעות וכפתור בחירה בין רמות ד׳, ה׳ ו-ו׳.`,
+    'financial-edu': `- ממשק חינוך פיננסי מותאם ל${financialProfile?.label || 'כיתה ג׳'}: ${
+      financialProfile?.extraPromptRule || ''
+    } הצג מספרים, מחירים ואחוזים בצורה ברורה ונקייה עם משוב מלמד ולא שיפוטי ומסך סיכום בסיום: ${
+      financialProfile?.finalDeliverable || 'תובנה פיננסית מסכמת'
+    }.`,
   };
 
+  const gradeFocusLines = financialProfile
+    ? `\n- שכבת גיל מותאמת: ${financialProfile.label} (${financialProfile.themeTitle})\n- מיומנויות חשבון וחשיבה לשכבה: ${financialProfile.mathSkills}\n- תוצר מסכם מומלץ: ${financialProfile.finalDeliverable}`
+    : '';
+
   return `${typeIntroMap[type]}
-- סוג היצירה במחולל קסם: ${track.title}${focusLabel ? ` (${focusLabel})` : ''}
+- סוג היצירה במחולל קסם: ${track.title}${focusLabel ? ` (${focusLabel})` : ''}${gradeFocusLines}
 
 1. מהות היצירה והרעיון המרכזי:
 - תיאור היצירה: ${summary}
@@ -2479,23 +3179,37 @@ function cleanPlaceholder(value: string): string {
   return trimmed;
 }
 
+function detectFinancialGradeFromText(text: string): FinancialGradeLevel {
+  if (/כיתה ו[׳']|רמת ו[׳']/.test(text)) return "ו'";
+  if (/כיתה ה[׳']|רמת ה[׳']/.test(text)) return "ה'";
+  if (/כיתה ד[׳']|רמת ד[׳']/.test(text)) return "ד'";
+  if (/כיתה ג[׳']|רמת ג[׳']/.test(text)) return "ג'";
+  return "ג'";
+}
+
 export function detectCreationTypeFromText(
   rawText: string,
   explicitType?: MagicCreationType
-): { creationType: MagicCreationType; presentationFocus?: PresentationFocus } {
+): {
+  creationType: MagicCreationType;
+  presentationFocus?: PresentationFocus;
+  financialGrade?: FinancialGradeLevel;
+} {
+  const text = rawText || '';
   if (explicitType && MAGIC_CREATION_TRACK_MAP[explicitType]) {
     return {
       creationType: explicitType,
       presentationFocus:
         explicitType === 'presentation'
-          ? rawText.includes('תחביב אישי')
+          ? text.includes('תחביב אישי')
             ? 'hobby'
             : 'research'
           : undefined,
+      financialGrade:
+        explicitType === 'financial-edu' ? detectFinancialGradeFromText(text) : undefined,
     };
   }
 
-  const text = rawText || '';
   if (text.includes('מצגת נושא אינטראקטיבית')) {
     return {
       creationType: 'presentation',
@@ -2512,6 +3226,12 @@ export function detectCreationTypeFromText(
   if (text.includes('לשיעור אנגלית (English)')) return { creationType: 'english' };
   if (text.includes('לשיעור מפתח הלב')) return { creationType: 'mafteach-halev' };
   if (text.includes('מתמטיקה אינטראקטיבי המותאם לכיתות ד׳–ו׳')) return { creationType: 'math-upper' };
+  if (text.includes('פעילות חינוך פיננסי אינטראקטיבית') || text.includes('חינוך פיננסי (ג׳–ו׳)')) {
+    return {
+      creationType: 'financial-edu',
+      financialGrade: detectFinancialGradeFromText(text),
+    };
+  }
 
   return { creationType: 'game' };
 }
@@ -2522,7 +3242,11 @@ export function parsePromptTextIntoWizardState(
   explicitType?: MagicCreationType
 ): { wizardState: GamePromptWizardState; matchedSections: number } {
   const detected = detectCreationTypeFromText(rawText, explicitType);
-  const base = createDefaultWizardState(detected.creationType, detected.presentationFocus);
+  const base = createDefaultWizardState(
+    detected.creationType,
+    detected.presentationFocus,
+    detected.financialGrade
+  );
   const text = (rawText || '').replace(/\r\n/g, '\n').trim();
   let matchedSections = 0;
 

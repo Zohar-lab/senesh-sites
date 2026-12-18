@@ -13,6 +13,7 @@ import {
   ChevronUp,
   Clock,
   Cloud,
+  Coins,
   Compass,
   Copy,
   Download,
@@ -62,6 +63,7 @@ import {
 } from '../services/firestorePortal';
 import { formatGoogleAuthError, isSuperAdminEmail } from '../services/googleAuth';
 import {
+  FinancialGradeLevel,
   GamePromptWizardState,
   GameSimulatorTab,
   MagicCreationType,
@@ -71,10 +73,14 @@ import {
 } from '../types/portal';
 import { GuideSectionId } from '../data/portalGuide';
 import {
+  applyFinancialGradeToWizardState,
   buildFinalPromptText,
   createDefaultWizardState,
   evaluatePromptWizardSummary,
+  FINANCIAL_GRADE_LEVELS,
+  FINANCIAL_GRADE_PROFILES,
   getCreationTrackConfig,
+  getFinancialGradeProfile,
   MAGIC_CREATION_TRACKS,
   parsePromptTextIntoWizardState,
   PromptWizardSummaryReport,
@@ -146,6 +152,8 @@ function renderTrackIcon(type: MagicCreationType, className = 'w-6 h-6') {
       return <HeartHandshake className={className} aria-hidden="true" />;
     case 'math-upper':
       return <Calculator className={className} aria-hidden="true" />;
+    case 'financial-edu':
+      return <Coins className={className} aria-hidden="true" />;
     case 'game':
     default:
       return <Gamepad2 className={className} aria-hidden="true" />;
@@ -227,6 +235,12 @@ const TRACK_CARD_ACCENTS: Record<
     iconBg: 'bg-orange-400 text-slate-950',
     titleText: 'text-orange-300',
     ctaText: 'text-orange-300',
+  },
+  'financial-edu': {
+    border: 'border-yellow-400/60 hover:border-yellow-400',
+    iconBg: 'bg-yellow-400 text-slate-950',
+    titleText: 'text-yellow-300',
+    ctaText: 'text-yellow-300',
   },
 };
 
@@ -665,10 +679,25 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     () => getCreationTrackConfig(wizard.creationType),
     [wizard.creationType]
   );
+  const activeFinancialProfile = useMemo(
+    () => getFinancialGradeProfile(wizard.financialGrade),
+    [wizard.financialGrade]
+  );
   const generatedPromptText = useMemo(() => buildFinalPromptText(wizard), [wizard]);
   const effectivePromptText = isManualEdited ? manualPromptText : generatedPromptText;
   const activeStepMeta = activeTrack.steps[wizard.currentStep - 1] || activeTrack.steps[0];
-  const activeStepHelp = activeTrack.stepHelp[wizard.currentStep] || activeTrack.stepHelp[1];
+  const activeStepHelp = useMemo(() => {
+    const baseHelp = activeTrack.stepHelp[wizard.currentStep] || activeTrack.stepHelp[1];
+    if (activeTrack.id !== 'financial-edu') return baseHelp;
+    const gradeTip = activeFinancialProfile.stepHelpTips[wizard.currentStep];
+    const gradeExamples = activeFinancialProfile.stepHelpExamples[wizard.currentStep];
+    return {
+      ...baseHelp,
+      ageTip: gradeTip || baseHelp.ageTip,
+      examples: gradeExamples || baseHelp.examples,
+    };
+  }, [activeTrack, wizard.currentStep, activeFinancialProfile]);
+
   const hasStartedCurrentWork = Boolean(
     wizard.gameName.trim() ||
       wizard.gameSummary.trim() ||
@@ -681,10 +710,12 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     const selectedTrack = getCreationTrackConfig(type);
     const sameType = (wizard.creationType || 'game') === type;
     if (!sameType || !hasStartedCurrentWork) {
+      const nextFinancialGrade = wizard.financialGrade || "ג'";
       setWizard(
         createDefaultWizardState(
           type,
-          type === 'presentation' ? wizard.presentationFocus || 'research' : 'research'
+          type === 'presentation' ? wizard.presentationFocus || 'research' : 'research',
+          nextFinancialGrade
         )
       );
       setIsManualEdited(false);
@@ -699,8 +730,25 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     showToast(`נבחר מסלול: ${selectedTrack.title}`);
   };
 
+  const handleSelectFinancialGrade = (nextGrade: FinancialGradeLevel) => {
+    setWizard((prev) => applyFinancialGradeToWizardState(prev, nextGrade));
+    setSummaryStale(true);
+    const profile = getFinancialGradeProfile(nextGrade);
+    showToast(`התכנים והדוגמאות הותאמו לרמת ${profile.label} (${profile.themeTitle})`);
+  };
+
   const applyStepExample = (patch: Partial<GamePromptWizardState>, label: string) => {
-    setWizard((prev) => ({ ...prev, ...patch }));
+    setWizard((prev) => {
+      if (
+        activeTrack.id === 'financial-edu' &&
+        patch.financialGrade &&
+        patch.financialGrade !== prev.financialGrade
+      ) {
+        const adapted = applyFinancialGradeToWizardState(prev, patch.financialGrade);
+        return { ...adapted, ...patch };
+      }
+      return { ...prev, ...patch };
+    });
     setSummaryStale(true);
     showToast(`מילאנו את הדוגמה "${label}" בשלב ${wizard.currentStep} — אפשר לערוך ולהתאים!`);
   };
@@ -861,6 +909,9 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
       case 'math-upper':
         generated = `מוכנים לאתגר "${name}"? פתרו בנחת בעזרת ${controls}, היעזרו בדף הטיוטה והגיעו אל היעד: ${win}.`;
         break;
+      case 'financial-edu':
+        generated = `ברוכים הבאים לפעילות "${name}" (${activeFinancialProfile.label})! חשבו בנחת בעזרת ${controls}, השוו אפשרויות ובנו החלטה אחראית כדי ${win}.`;
+        break;
       case 'game':
       default: {
         const obs = wizard.conflictObstacle.trim() || 'מהמכשולים';
@@ -873,6 +924,30 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
   };
 
   const handleFillDemoExample = () => {
+    if (activeTrack.id === 'financial-edu') {
+      const targetGrade = wizard.financialGrade || "ג'";
+      const profile = getFinancialGradeProfile(targetGrade);
+      setWizard({
+        ...createDefaultWizardState('financial-edu', 'research', targetGrade),
+        isRealWorldBased: 'yes',
+        ...profile.defaults,
+        creationType: 'financial-edu',
+        financialGrade: targetGrade,
+        currentStep: 7,
+      });
+      setIsSummaryStep(false);
+      setSummaryReport(null);
+      setSummaryStale(false);
+      setShowPreMenu(false);
+      setIsManualEdited(false);
+      setManualPromptText('');
+      setActiveLoadedPromptId(null);
+      setIsWizardToolsOpen(false);
+      launchConfetti();
+      showToast(`הדוגמה ל-${profile.label} ("${profile.defaults.gameName}") מולאה ב-7 השלבים!`);
+      return;
+    }
+
     const demoFocus =
       activeTrack.demoState.presentationFocus || wizard.presentationFocus || 'research';
     setWizard({
@@ -894,7 +969,13 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
   };
 
   const handleResetWizard = () => {
-    setWizard(createDefaultWizardState(activeTrack.id, wizard.presentationFocus || 'research'));
+    setWizard(
+      createDefaultWizardState(
+        activeTrack.id,
+        wizard.presentationFocus || 'research',
+        wizard.financialGrade || "ג'"
+      )
+    );
     setIsSummaryStep(false);
     setSummaryReport(null);
     setSummaryStale(false);
@@ -1326,7 +1407,11 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
     if (item.wizardState) {
       const targetType = item.creationType || item.wizardState.creationType || 'game';
       const merged = {
-        ...createDefaultWizardState(targetType, item.wizardState.presentationFocus),
+        ...createDefaultWizardState(
+          targetType,
+          item.wizardState.presentationFocus,
+          item.wizardState.financialGrade
+        ),
         ...item.wizardState,
         creationType: targetType,
         currentStep: 1,
@@ -1747,14 +1832,14 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
               ברוכים הבאים למחולל קסם — מה תרצו ליצור היום?
             </h2>
             <p className="text-xs sm:text-base text-slate-200 max-w-3xl mx-auto leading-relaxed">
-              בחרו את סוג היצירה שמתאים לכם (כולל מסלולי מדעים, שפה, אנגלית, מפתח הלב ומתמטיקה ד׳–ו׳). כל השאלות, הדוגמאות, התצוגה המקדימה ושלב הסיכום יתאימו את עצמם אוטומטית!
+              בחרו את סוג היצירה שמתאים לכם (כולל מדעים, שפה, אנגלית, מפתח הלב, מתמטיקה ד׳–ו׳ וחינוך פיננסי לפי כיתה). כל השאלות, הדוגמאות, התצוגה המקדימה ושלב הסיכום יתאימו את עצמם אוטומטית!
             </p>
             <div className="flex justify-center pt-1">
               <GuideInfoButton
                 sectionId="generator-tracks"
                 onOpenGuide={onOpenGuide}
                 variant="neon"
-                label="איך בוחרים סוג יצירה? מדריך והשוואה בין 12 הפרומפטים"
+                label="איך בוחרים סוג יצירה? מדריך והשוואה בין 13 הפרומפטים"
               />
             </div>
           </div>
@@ -2186,6 +2271,99 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                           ספורט, מוזיקה, ציור, בישול, גיימינג או איסוף
                         </div>
                       </button>
+                    </div>
+                  </div>
+                )}
+
+                {activeTrack.id === 'financial-edu' && (
+                  <div className="space-y-3 rounded-2xl border-2 border-yellow-400/50 bg-[#0b1116] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-black text-yellow-300">
+                        בחרו שכבת כיתה (מתאים תכנים ורמת חשבון):
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-300">
+                        {activeFinancialProfile.label} · {activeFinancialProfile.themeTitle}
+                      </span>
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-label="בחירת כיתה לפעילות חינוך פיננסי"
+                      className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                    >
+                      {FINANCIAL_GRADE_LEVELS.map((gradeOpt) => {
+                        const gradeProfile = FINANCIAL_GRADE_PROFILES[gradeOpt];
+                        const isSelected = activeFinancialProfile.grade === gradeOpt;
+                        return (
+                          <button
+                            key={gradeOpt}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => handleSelectFinancialGrade(gradeOpt)}
+                            className={`p-2.5 rounded-xl border-2 text-right transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-yellow-400 bg-yellow-400/20 text-white shadow-[0_0_12px_rgba(250,204,21,0.2)]'
+                                : 'border-slate-800 bg-[#101b22] text-slate-300 hover:border-slate-600'
+                            }`}
+                          >
+                            <div
+                              className={`font-black text-xs sm:text-sm ${
+                                isSelected ? 'text-yellow-300' : 'text-white'
+                              }`}
+                            >
+                              {gradeProfile.label}
+                            </div>
+                            <div className="text-[10px] text-slate-300 leading-snug mt-0.5 line-clamp-2">
+                              {gradeProfile.themeTitle}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="rounded-xl bg-[#101b22] border border-slate-800 p-3 space-y-1.5 text-[11px] text-slate-200">
+                      <div>
+                        <strong className="text-lime-300">מיקוד שכבה:</strong>{' '}
+                        {activeFinancialProfile.developmentalFocus}
+                      </div>
+                      <div>
+                        <strong className="text-cyan-300">מיומנויות חשבון וחשיבה:</strong>{' '}
+                        {activeFinancialProfile.mathSkills}
+                      </div>
+                      <div>
+                        <strong className="text-amber-300">תוצר מסכם מומלץ:</strong>{' '}
+                        {activeFinancialProfile.finalDeliverable}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-black text-cyan-300">
+                        נושאים מהסילבוס ל{activeFinancialProfile.label} (למילוי מהיר בלחיצה):
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {activeFinancialProfile.curriculumAnchors.map((anchor) => (
+                          <button
+                            key={anchor.id}
+                            type="button"
+                            onClick={() => {
+                              setWizard((prev) => ({
+                                ...applyFinancialGradeToWizardState(prev, activeFinancialProfile.grade),
+                                isRealWorldBased: 'yes',
+                                ...anchor.patch,
+                              }));
+                              setSummaryStale(true);
+                              showToast(`נטען נושא "${anchor.label}" ל-${activeFinancialProfile.label}!`);
+                            }}
+                            className="p-2.5 rounded-xl border border-slate-700 hover:border-cyan-400 bg-slate-900/90 hover:bg-cyan-400/10 text-right transition-colors cursor-pointer"
+                          >
+                            <div className="text-xs font-black text-white">{anchor.label}</div>
+                            <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                              {anchor.subLabel}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -3272,6 +3450,72 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                     </>
                   )}
                 </>
+              ) : activeTrack.id === 'financial-edu' ? (
+                <>
+                  {wizard.simulatorTab === 'menu' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] text-yellow-300 font-bold">
+                        <span>חינוך פיננסי · {activeFinancialProfile.label}</span>
+                        <span>{wizard.artStyle}</span>
+                      </div>
+                      <div className="text-center my-3 space-y-2">
+                        <div className="text-xl font-black text-yellow-300">{simGameTitle}</div>
+                        <p className="text-xs text-slate-300 line-clamp-2">
+                          {wizard.gameSummary.trim() || activeFinancialProfile.defaults.gameSummary}
+                        </p>
+                      </div>
+                      <div className="py-2 rounded-xl bg-yellow-400 text-slate-950 text-center font-black text-xs">
+                        התחל פעילות · {activeFinancialProfile.label}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'tutorial' && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span className="text-yellow-300">
+                          {activeFinancialProfile.simulatorSample.topicBadge}
+                        </span>
+                        <span className="text-emerald-300 tabular-nums">
+                          {activeFinancialProfile.simulatorSample.statLeft}
+                        </span>
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-yellow-400/40 text-xs text-slate-200 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-black text-cyan-300">
+                          <span>{activeFinancialProfile.simulatorSample.promptTitle}</span>
+                          <span className="tabular-nums text-amber-300">
+                            {activeFinancialProfile.simulatorSample.statRight}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-black">
+                          <div className="py-1.5 px-2 rounded-lg bg-emerald-400/20 border border-emerald-400/50 text-emerald-200 text-center">
+                            {activeFinancialProfile.simulatorSample.optionA}
+                          </div>
+                          <div className="py-1.5 px-2 rounded-lg bg-slate-800 text-slate-200 text-center">
+                            {activeFinancialProfile.simulatorSample.optionB}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-center text-slate-400">
+                        {wizard.controls}
+                      </div>
+                    </>
+                  )}
+                  {wizard.simulatorTab === 'pause' && (
+                    <>
+                      <div className="text-xs font-black text-yellow-300">
+                        תחנות {activeFinancialProfile.label} ותוצר מסכם
+                      </div>
+                      <div className="my-2 p-3 rounded-xl bg-[#101b22] border border-slate-800 space-y-1.5 text-[11px] text-slate-200">
+                        <div className="line-clamp-1">1. {wizard.easyLevel}</div>
+                        <div className="line-clamp-1">2. {wizard.mediumLevel}</div>
+                        <div className="line-clamp-1">3. {wizard.hardLevel}</div>
+                      </div>
+                      <div className="py-1.5 rounded-lg bg-yellow-400 text-slate-950 text-center font-black text-xs">
+                        {activeFinancialProfile.simulatorSample.insightLine}
+                      </div>
+                    </>
+                  )}
+                </>
               ) : (
                 <>
                   {wizard.simulatorTab === 'menu' && (
@@ -3631,7 +3875,7 @@ export const GamePromptGeneratorPage: React.FC<GamePromptGeneratorPageProps> = (
                 <div>
                   <div className="text-sm font-black text-white">החלף סוג יצירה במחולל קסם</div>
                   <div className="text-xs text-slate-400">
-                    מעבר בין כל 12 סוגי היצירה (כולל מדעים, שפה, אנגלית, מפתח הלב ומתמטיקה ד׳–ו׳)
+                    מעבר בין כל 13 סוגי היצירה (כולל מדעים, שפה, אנגלית, מפתח הלב, מתמטיקה וחינוך פיננסי)
                   </div>
                 </div>
               </button>

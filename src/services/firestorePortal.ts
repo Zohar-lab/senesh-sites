@@ -19,6 +19,7 @@ import { detectCreationTypeFromText } from '../data/magicGeneratorConfig';
 import { DEMO_SITES } from '../data/mockSites';
 import {
   AuthorizedEditor,
+  FinancialGradeLevel,
   GamePromptWizardState,
   GeneratedSiteItem,
   MagicCreationType,
@@ -300,6 +301,7 @@ const NEW_TAG_TO_LEGACY_FALLBACK: Partial<Record<SiteTag, SiteTag>> = {
   'אנגלית': 'חברה וקהילה',
   'מפתח הלב': 'חברה וקהילה',
   'מתמטיקה ד׳–ו׳': 'משחקים',
+  'חינוך פיננסי': 'חברה וקהילה',
 };
 
 function hasNonLegacyGameTags(tags: SiteTag[]): boolean {
@@ -1057,6 +1059,7 @@ const VALID_CREATION_TYPES: MagicCreationType[] = [
   'english',
   'mafteach-halev',
   'math-upper',
+  'financial-edu',
 ];
 
 function normalizeCreationType(raw?: unknown): MagicCreationType {
@@ -1068,6 +1071,15 @@ function normalizeCreationType(raw?: unknown): MagicCreationType {
 
 function normalizePresentationFocus(raw?: unknown): PresentationFocus | undefined {
   if (raw === 'hobby' || raw === 'research') return raw;
+  return undefined;
+}
+
+function normalizeFinancialGrade(raw?: unknown): FinancialGradeLevel | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/׳/g, "'");
+  if (cleaned === "ג'" || cleaned === "ד'" || cleaned === "ה'" || cleaned === "ו'") {
+    return cleaned;
+  }
   return undefined;
 }
 
@@ -1084,6 +1096,9 @@ function sanitizeWizardStateForFirestore(
   const presentationFocus =
     normalizePresentationFocus(raw.presentationFocus) ||
     (creationType === 'presentation' ? 'research' : undefined);
+  const financialGrade =
+    normalizeFinancialGrade(raw.financialGrade) ||
+    (creationType === 'financial-edu' ? "ג'" : undefined);
 
   const simulatorTab =
     raw.simulatorTab === 'tutorial' || raw.simulatorTab === 'pause' ? raw.simulatorTab : 'menu';
@@ -1125,6 +1140,9 @@ function sanitizeWizardStateForFirestore(
 
   if (presentationFocus) {
     sanitized.presentationFocus = presentationFocus;
+  }
+  if (financialGrade) {
+    sanitized.financialGrade = financialGrade;
   }
 
   return sanitized;
@@ -1230,6 +1248,9 @@ function docToGamePromptItem(
         ...(creationType === 'presentation' && !rawWizard.presentationFocus && inferred.presentationFocus
           ? { presentationFocus: inferred.presentationFocus }
           : {}),
+        ...(creationType === 'financial-edu' && !rawWizard.financialGrade && inferred.financialGrade
+          ? { financialGrade: inferred.financialGrade }
+          : {}),
       }
     : undefined;
 
@@ -1332,6 +1353,7 @@ function stripCreationMetaForLegacyRules(
   const {
     creationType: _ignoredType,
     presentationFocus: _ignoredFocus,
+    financialGrade: _ignoredFinancialGrade,
     ...legacyFields
   } = wizardState;
   return legacyFields;

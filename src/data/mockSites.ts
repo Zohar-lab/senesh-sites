@@ -295,6 +295,24 @@ export const DEMO_SITES: StudentSiteItem[] = [
     createdAt: '2026-11-09T10:30:00.000Z',
     isDemo: true,
   },
+  {
+    id: 'demo-financial-edu',
+    title: 'חכמים בכסף · צרכנות נבונה ותקציב (ג׳–ו׳)',
+    creators: ['איה', 'יובל'],
+    creatorNote:
+      'בנינו סימולטור צרכנות ותקציב מותאם כיתה: משווים מחירים ליחידה, בודקים עודף ומתמודדים עם בלת״ם.',
+    grade: "ג'-ד'",
+    category: 'חינוך פיננסי',
+    tags: ['חינוך פיננסי', 'חברה וקהילה'],
+    isFeatured: false,
+    description:
+      'פעילות חינוך פיננסי אינטראקטיבית לכיתות ג׳–ו׳: צורך מול רצון, השוואת מחירים, תקציב ופרלמנט כיתתי.',
+    siteUrl: 'https://sites.google.com/view/hana-senesh-financial-demo',
+    imageUrl: '',
+    status: 'מאושר',
+    createdAt: '2026-11-08T09:15:00.000Z',
+    isDemo: true,
+  },
 ];
 
 export const INITIAL_DEMO_FEEDBACK: Record<string, SiteFeedback[]> = {

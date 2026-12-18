@@ -153,6 +153,17 @@ const COVER_THEMES: Record<string, SmartCoverTheme> = {
     accentSecondary: '#22d3ee',
     surfaceTint: 'rgba(255, 237, 213, 0.16)',
   },
+  financialEdu: {
+    motif: 'info',
+    tagLabel: 'חינוך פיננסי',
+    bgStart: '#022c22',
+    bgMid: '#065f46',
+    bgEnd: '#ca8a04',
+    gridColor: 'rgba(254, 240, 138, 0.16)',
+    accentPrimary: '#facc15',
+    accentSecondary: '#34d399',
+    surfaceTint: 'rgba(254, 249, 195, 0.16)',
+  },
   research: {
     motif: 'research',
     tagLabel: 'חקר ומדע',
@@ -216,6 +227,7 @@ export function getSmartCoverTheme(
   if (normalized === 'אנגלית') return COVER_THEMES.english;
   if (normalized === 'מפתח הלב') return COVER_THEMES.mafteachHalev;
   if (normalized === 'מתמטיקה ד׳–ו׳') return COVER_THEMES.mathUpper;
+  if (normalized === 'חינוך פיננסי') return COVER_THEMES.financialEdu;
   if (normalized === 'חקר ומדע' || normalized === 'חקר') return COVER_THEMES.research;
   if (normalized === 'חברה וקהילה' || normalized === 'חברה') return COVER_THEMES.community;
   if (normalized === 'מועצת תלמידים') return COVER_THEMES.council;

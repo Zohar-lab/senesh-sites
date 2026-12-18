@@ -79,7 +79,7 @@ service cloud.firestore {
         && data.status is string && data.status in ['מאושר', 'ממתין', 'נדחה']
         && (!('tags' in data) || (
           data.tags is list
-          && data.tags.size() <= 16
+          && data.tags.size() <= 17
           && data.tags.hasOnly([
             'משחקים',
             'חדר בריחה',
@@ -93,6 +93,7 @@ service cloud.firestore {
             'אנגלית',
             'מפתח הלב',
             'מתמטיקה ד׳–ו׳',
+            'חינוך פיננסי',
             'חקר ומדע',
             'חברה וקהילה',
             'מועצת תלמידים',
@@ -150,7 +151,7 @@ service cloud.firestore {
     function isValidWizardStateMap(ws) {
       return ws is map
         && ws.keys().hasOnly([
-          'creationType', 'presentationFocus',
+          'creationType', 'presentationFocus', 'financialGrade',
           'currentStep', 'simulatorTab', 'gameName', 'gameSummary',
           'isRealWorldBased', 'realWorldGame', 'digitalTwist',
           'dimension', 'cameraView', 'winCondition', 'conflictObstacle',
@@ -159,6 +160,7 @@ service cloud.firestore {
         ])
         && (!('creationType' in ws) || (ws.creationType is string && ws.creationType.size() <= 30))
         && (!('presentationFocus' in ws) || (ws.presentationFocus is string && ws.presentationFocus.size() <= 20))
+        && (!('financialGrade' in ws) || (ws.financialGrade is string && ws.financialGrade.size() <= 10))
         && (!('currentStep' in ws) || (ws.currentStep is number && ws.currentStep >= 1 && ws.currentStep <= 7))
         && (!('simulatorTab' in ws) || (ws.simulatorTab is string && ws.simulatorTab.size() <= 20))
         && (!('gameName' in ws) || (ws.gameName is string && ws.gameName.size() <= 140))

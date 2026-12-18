@@ -28,6 +28,7 @@ const ALLOWED_CREATION_TYPES = new Set([
   'english',
   'mafteach-halev',
   'math-upper',
+  'financial-edu',
 ]);
 
 const ALLOWED_PORTAL_TAGS = [
@@ -43,6 +44,7 @@ const ALLOWED_PORTAL_TAGS = [
   'אנגלית',
   'מפתח הלב',
   'מתמטיקה ד׳–ו׳',
+  'חינוך פיננסי',
   'חקר ומדע',
   'חברה וקהילה',
   'מועצת תלמידים',
@@ -62,6 +64,7 @@ const DEFAULT_TAG_BY_TYPE: Record<string, string> = {
   english: 'אנגלית',
   'mafteach-halev': 'מפתח הלב',
   'math-upper': 'מתמטיקה ד׳–ו׳',
+  'financial-edu': 'חינוך פיננסי',
 };
 
 const TRACK_LABELS_HE: Record<string, string> = {
@@ -77,6 +80,7 @@ const TRACK_LABELS_HE: Record<string, string> = {
   english: 'פעילות אנגלית אינטראקטיבית (קריאה, אוצר מילים והרכבת משפטים עם ניקוד)',
   'mafteach-halev': 'שיעור מפתח הלב — תרחיש חברתי אינטראקטיבי, דילמה וערכים',
   'math-upper': 'אתגר מתמטיקה לכיתות ד׳–ו׳ עם המחשה ויזואלית, שלבים ופתרון מודרך',
+  'financial-edu': 'פעילות חינוך פיננסי מותאמת שכבה (ג׳–ו׳): כסף, צרכנות נבונה, תקציב ואזרחות כלכלית',
 };
 
 interface FirebaseServerConfig {

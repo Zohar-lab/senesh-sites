@@ -11,6 +11,7 @@ export type SiteTag =
   | 'אנגלית'
   | 'מפתח הלב'
   | 'מתמטיקה ד׳–ו׳'
+  | 'חינוך פיננסי'
   | 'חקר ומדע'
   | 'חברה וקהילה'
   | 'מועצת תלמידים'
@@ -98,13 +99,17 @@ export type MagicCreationType =
   | 'hebrew'
   | 'english'
   | 'mafteach-halev'
-  | 'math-upper';
+  | 'math-upper'
+  | 'financial-edu';
 
 export type PresentationFocus = 'hobby' | 'research';
+
+export type FinancialGradeLevel = "ג'" | "ד'" | "ה'" | "ו'";
 
 export interface GamePromptWizardState {
   creationType?: MagicCreationType;
   presentationFocus?: PresentationFocus;
+  financialGrade?: FinancialGradeLevel;
   currentStep: number;
   simulatorTab: GameSimulatorTab;
   gameName: string;

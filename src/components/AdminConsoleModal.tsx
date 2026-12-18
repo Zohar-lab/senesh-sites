@@ -198,6 +198,7 @@ function deriveDefaultTagsFromPrompt(
   if (/שפה|כתיב|שורש|קריאה|תחביר|עברית/.test(combined)) detected.push('שפה');
   if (/אנגלית|english|vocabulary|words/i.test(combined)) detected.push('אנגלית');
   if (/מפתח הלב|רגש|חברות|הקשבה|ערך|ערכים/.test(combined)) detected.push('מפתח הלב');
+  if (/חינוך פיננסי|פיננסי|תקציב|צרכנות|צרכן|עודף|חיסכון|קנייה בטוחה|מסים|בלת״ם|ילקוט/.test(combined)) detected.push('חינוך פיננסי');
   if (/מתמטיק|שבר|אחוז|הנדס|חילוק|כפל/.test(combined)) detected.push('מתמטיקה ד׳–ו׳');
   if (/בריחה|מנעול|חידות/.test(combined)) detected.push('חדר בריחה');
   if (/חידון|טריוויה|שאלון/.test(combined)) detected.push('חידון וטריוויה');

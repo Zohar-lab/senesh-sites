@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BookOpenText,
   Calculator,
+  Coins,
   Compass,
   Cpu,
   ExternalLink,
@@ -138,6 +139,14 @@ function getTagStyle(tag: string): TagStyle {
         hoverShadow: 'hover:shadow-[6px_6px_0px_#f97316]',
         bottomAccent: 'bg-orange-500',
         icon: <Calculator className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+      };
+    case 'חינוך פיננסי':
+      return {
+        badgeBg: 'bg-yellow-400',
+        badgeText: 'text-slate-950',
+        hoverShadow: 'hover:shadow-[6px_6px_0px_#facc15]',
+        bottomAccent: 'bg-yellow-400',
+        icon: <Coins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
       };
     case 'חקר ומדע':
       return {

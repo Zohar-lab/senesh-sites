@@ -23,6 +23,7 @@ export const SITE_TAGS: readonly SiteTag[] = [
   'אנגלית',
   'מפתח הלב',
   'מתמטיקה ד׳–ו׳',
+  'חינוך פיננסי',
   'חקר ומדע',
   'חברה וקהילה',
   'מועצת תלמידים',
@@ -308,6 +309,7 @@ function mapSingleTokenToSiteTag(rawToken: string): SiteTag | null {
   if (/שפה|עברית|שורש|פתגמ|ניקוד|חריזה/.test(value)) return 'שפה';
   if (/אנגלית|english/i.test(value)) return 'אנגלית';
   if (/מפתח הלב|רגשות|אמפתיה|דילמה|ערכים/.test(value)) return 'מפתח הלב';
+  if (/חינוך פיננסי|פיננסי|תקציב|צרכנות|צרכן|עודף|חיסכון|בנק|מסים|כסף/.test(value)) return 'חינוך פיננסי';
   if (/מתמטיקה|חשבון|שברים|אחוזים|היקף|שטח/.test(value)) return 'מתמטיקה ד׳–ו׳';
   if (/סיפור|עלילה|בחירות|מגזין|קריאה|ספרות|יצירה/.test(value)) return 'סיפור ויצירה';
   if (/מועצת|הנהג|דמוקרטי|קמפיין|בחירות/.test(value)) return 'מועצת תלמידים';
