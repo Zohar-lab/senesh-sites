@@ -21,11 +21,20 @@ export type TagFilter = 'הכל' | SiteTag;
 
 export type SiteSortMode = 'tag-order' | 'newest' | 'featured' | 'title-az';
 
-export type PortalPage = 'home' | 'sites' | 'generator' | 'play';
+export type PortalPage = 'home' | 'sites' | 'generator' | 'library' | 'play' | 'admin';
 
 export type GradeFilter = 'כל השכבות' | "א'-ב'" | "ג'-ד'" | "ה'-ו'";
 
-export type SiteStatus = 'מאושר' | 'ממתין' | 'נדחה';
+export type SiteStatus =
+  | 'מאושר'
+  | 'ממתין'
+  | 'נדחה'
+  | 'draft'
+  | 'pending'
+  | 'needs_revision'
+  | 'approved';
+
+export type StudentWorkflowStatus = 'draft' | 'pending' | 'needs_revision' | 'approved';
 
 export interface StudentSiteItem {
   id: string;
@@ -41,6 +50,7 @@ export interface StudentSiteItem {
   siteUrl: string;
   imageUrl: string;
   status: string;
+  teacherNote?: string;
   createdAt?: string;
   ownerUid?: string;
   sourcePromptId?: string;
@@ -131,7 +141,7 @@ export interface GamePromptWizardState {
   tutorialText: string;
 }
 
-export type PromptProductionStatus = 'ממתין' | 'הופק';
+export type PromptProductionStatus = 'ממתין' | 'הופק' | 'draft' | 'published';
 
 export interface SavedGamePromptItem {
   id: string;
@@ -163,6 +173,7 @@ export interface GeneratedSiteItem {
   sourcePromptId: string;
   linkedGameId: string;
   status: SiteStatus;
+  teacherNote?: string;
   ownerUid?: string;
   generatedByUid: string;
   generatedByEmail: string;

@@ -160,7 +160,15 @@ async function testConnection(): Promise<void> {
 void testConnection();
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
-const VALID_STATUSES: SiteStatus[] = ['מאושר', 'ממתין', 'נדחה'];
+const VALID_STATUSES: SiteStatus[] = [
+  'מאושר',
+  'ממתין',
+  'נדחה',
+  'approved',
+  'pending',
+  'needs_revision',
+  'draft',
+];
 
 const DEMO_FALLBACK_IMAGES = new Map<string, string>(
   DEMO_SITES.flatMap((s) => [
@@ -199,7 +207,18 @@ function generateSafeDocId(prefix: string): string {
 
 function normalizeStatus(raw?: string): SiteStatus {
   const trimmed = (raw || '').trim() as SiteStatus;
+  if (trimmed === 'approved' || trimmed === 'מאושר') return 'מאושר';
+  if (trimmed === 'pending' || trimmed === 'ממתין') return 'ממתין';
+  if (trimmed === 'needs_revision') return 'needs_revision';
+  if (trimmed === 'draft') return 'draft';
+  if (trimmed === 'נדחה') return 'נדחה';
   return VALID_STATUSES.includes(trimmed) ? trimmed : 'ממתין';
+}
+
+function toLegacyFirestoreStatus(status: SiteStatus): 'מאושר' | 'ממתין' | 'נדחה' {
+  if (status === 'מאושר' || status === 'approved') return 'מאושר';
+  if (status === 'ממתין' || status === 'pending') return 'ממתין';
+  return 'נדחה';
 }
 
 function sanitizeSiteInput(
@@ -353,6 +372,7 @@ function docToSiteItem(id: string, data: Record<string, unknown>): StudentSiteIt
     siteUrl: typeof data.gameUrl === 'string' ? data.gameUrl : '',
     imageUrl: resolveDisplayImage(id, title, rawImageUrl),
     status: typeof data.status === 'string' ? data.status : 'ממתין',
+    teacherNote: typeof data.teacherNote === 'string' ? data.teacherNote : undefined,
     createdAt: createdIso,
     ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
     sourcePromptId: typeof data.sourcePromptId === 'string' ? data.sourcePromptId : undefined,
@@ -491,11 +511,27 @@ export function subscribeFeedbacks(
  * הגשת אתר Google Sites חדש על ידי תלמיד (נשמר עם סטטוס "ממתין" וללא סימון כנבחר)
  */
 export async function submitStudentSite(
-  input: Omit<StudentSiteItem, 'id' | 'status' | 'rowNumber' | 'isDemo' | 'isFeatured' | 'createdAt'>
+  input: Partial<Omit<StudentSiteItem, 'id' | 'rowNumber' | 'isDemo' | 'isFeatured' | 'createdAt'>> & {
+    title: string;
+  }
 ): Promise<string> {
   const docId = generateSafeDocId('site');
+  const rawSiteUrl = (input.siteUrl || '').trim();
+  const resolvedInputUrl = rawSiteUrl || 'https://sites.google.com/edu-haifa.org.il/pending-review';
   const sanitized = sanitizeSiteInput(
-    { ...input, status: 'ממתין', isFeatured: false },
+    {
+      title: input.title,
+      creators: input.creators || ['תלמיד'],
+      creatorNote: input.creatorNote || '',
+      grade: input.grade || "ג'-ד'",
+      category: input.category || 'משחקים',
+      tags: input.tags || ['משחקים'],
+      isFeatured: false,
+      description: input.description || '',
+      siteUrl: resolvedInputUrl,
+      imageUrl: input.imageUrl || '',
+      status: 'ממתין',
+    },
     { forcedStatus: 'ממתין', forceUnfeatured: true, requireGoogleSites: false }
   );
   const path = `games/${docId}`;
@@ -847,26 +883,88 @@ export async function createSiteInFirestore(
 
 export async function updateSiteInFirestore(
   siteId: string,
-  input: Omit<StudentSiteItem, 'id' | 'isDemo'>
+  input: Partial<Omit<StudentSiteItem, 'id' | 'isDemo'>>
 ): Promise<void> {
   if (!VALID_ID_REGEX.test(siteId)) {
     throw new Error('מזהה אתר לא תקין לעדכון.');
   }
-  const sanitized = sanitizeSiteInput(input);
   const path = `games/${siteId}`;
+  const isFullUpdate = Boolean(input.title?.trim() && input.siteUrl?.trim());
 
-  try {
-    await updateDoc(doc(requireDb(), 'games', siteId), {
+  if (isFullUpdate) {
+    const sanitized = sanitizeSiteInput(input as Omit<StudentSiteItem, 'id' | 'isDemo'>);
+    const fullPayload: Record<string, unknown> = {
       ...sanitized,
       updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    if (hasNonLegacyGameTags(sanitized.tags) && isPermissionDeniedError(error)) {
-      try {
-        await updateDoc(doc(requireDb(), 'games', siteId), {
-          ...withLegacyGameTags(sanitized),
+    };
+    if (input.teacherNote !== undefined) {
+      fullPayload.teacherNote = String(input.teacherNote || '').trim().slice(0, 1000);
+    }
+
+    try {
+      await updateDoc(doc(requireDb(), 'games', siteId), fullPayload);
+      return;
+    } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        const legacyFull = {
+          ...(hasNonLegacyGameTags(sanitized.tags) ? withLegacyGameTags(sanitized) : sanitized),
+          status: toLegacyFirestoreStatus(sanitized.status),
           updatedAt: serverTimestamp(),
-        });
+        };
+        try {
+          await updateDoc(doc(requireDb(), 'games', siteId), legacyFull);
+          return;
+        } catch (fallbackError) {
+          handleFirestoreError(fallbackError, OperationType.UPDATE, path);
+        }
+      }
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  // עדכון חלקי (כגון אישור, החזרה לתיקון עם הערת מורה, השהיה לטיוטה או עדכון קישור)
+  const partialPayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (input.title !== undefined && input.title.trim()) {
+    partialPayload.title = input.title.trim().slice(0, 120);
+  }
+  if (input.siteUrl !== undefined && input.siteUrl.trim()) {
+    const linkCheck = inspectGoogleSiteUrl(input.siteUrl, false);
+    if (!linkCheck.isValid) {
+      throw new Error(linkCheck.errorMessage || 'יש להזין קישור תקין לאתר.');
+    }
+    partialPayload.gameUrl = linkCheck.normalizedUrl.slice(0, 500);
+  }
+  if (input.description !== undefined) {
+    partialPayload.description = input.description.trim().slice(0, 1500);
+  }
+  if (input.grade !== undefined && input.grade.trim()) {
+    partialPayload.grade = input.grade.trim().slice(0, 30);
+  }
+  if (input.isFeatured !== undefined) {
+    partialPayload.isFeatured = Boolean(input.isFeatured);
+  }
+  if (input.status !== undefined) {
+    partialPayload.status = normalizeStatus(input.status);
+  }
+  if (input.teacherNote !== undefined) {
+    partialPayload.teacherNote = String(input.teacherNote || '').trim().slice(0, 1000);
+  }
+
+  try {
+    await updateDoc(doc(requireDb(), 'games', siteId), partialPayload);
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      const legacyPartial: Record<string, unknown> = {
+        ...partialPayload,
+      };
+      if (typeof partialPayload.status === 'string') {
+        legacyPartial.status = toLegacyFirestoreStatus(partialPayload.status as SiteStatus);
+      }
+      delete legacyPartial.teacherNote;
+      try {
+        await updateDoc(doc(requireDb(), 'games', siteId), legacyPartial);
         return;
       } catch (fallbackError) {
         handleFirestoreError(fallbackError, OperationType.UPDATE, path);
@@ -1189,7 +1287,11 @@ function sanitizeGamePromptPayload(input: SaveGamePromptInput): {
     sanitizeStudentDisplayName(input.creatorFirstName || '').slice(0, 35) || 'תלמיד';
   const className = (input.className || 'כללי').trim().slice(0, 20) || 'כללי';
   const productionStatus: PromptProductionStatus =
-    input.productionStatus === 'הופק' ? 'הופק' : 'ממתין';
+    input.productionStatus === 'הופק' ||
+    input.productionStatus === 'published' ||
+    input.productionStatus === 'draft'
+      ? input.productionStatus
+      : 'ממתין';
 
   const rawSiteUrl = (input.createdSiteUrl || '').trim();
   let createdSiteUrl = '';
@@ -1221,7 +1323,12 @@ function docToGamePromptItem(
 ): SavedGamePromptItem & { _sortMs: number } {
   const createdAt = timestampToIso(data.createdAt);
   const updatedAt = timestampToIso(data.updatedAt || data.createdAt);
-  const status: PromptProductionStatus = data.productionStatus === 'הופק' ? 'הופק' : 'ממתין';
+  const status: PromptProductionStatus =
+    data.productionStatus === 'הופק' ||
+    data.productionStatus === 'published' ||
+    data.productionStatus === 'draft'
+      ? data.productionStatus
+      : 'ממתין';
   const promptText = typeof data.promptText === 'string' ? data.promptText : '';
   const inferred = detectCreationTypeFromText(promptText);
   const rawWizard =
@@ -1408,7 +1515,10 @@ export async function createGamePromptInFirestore(
         promptName: sanitized.promptName,
         gameName: sanitized.gameName,
         promptText: sanitized.promptText,
-        productionStatus: sanitized.productionStatus,
+        productionStatus:
+          sanitized.productionStatus === 'הופק' || sanitized.productionStatus === 'published'
+            ? 'הופק'
+            : 'ממתין',
         createdSiteUrl: sanitized.createdSiteUrl,
         isManualEdited: sanitized.isManualEdited,
         createdAt: serverTimestamp(),
@@ -1467,7 +1577,10 @@ export async function updateGamePromptInFirestore(
         promptName: sanitized.promptName,
         gameName: sanitized.gameName,
         promptText: sanitized.promptText,
-        productionStatus: sanitized.productionStatus,
+        productionStatus:
+          sanitized.productionStatus === 'הופק' || sanitized.productionStatus === 'published'
+            ? 'הופק'
+            : 'ממתין',
         createdSiteUrl: sanitized.createdSiteUrl,
         isManualEdited: sanitized.isManualEdited,
         updatedAt: serverTimestamp(),
@@ -1542,6 +1655,36 @@ export async function getGeneratedSiteById(
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export async function fetchGeneratedSitesByIds(
+  ids: string[]
+): Promise<GeneratedSiteItem[]> {
+  if (!db) return [];
+  const uniqueIds = Array.from(
+    new Set(
+      ids
+        .map((id) => (id || '').trim())
+        .filter((id) => Boolean(id) && VALID_ID_REGEX.test(id))
+    )
+  ).slice(0, 60);
+
+  if (uniqueIds.length === 0) return [];
+
+  const firestore = db;
+  const results = await Promise.all(
+    uniqueIds.map(async (id) => {
+      try {
+        const snap = await getDoc(doc(firestore, 'generated_sites', id));
+        if (!snap.exists()) return null;
+        return docToGeneratedSiteItem(snap.id, snap.data() as Record<string, unknown>);
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  return results.filter((item): item is GeneratedSiteItem => item !== null);
 }
 
 export interface SaveGeneratedSiteBundleInput {
@@ -1709,24 +1852,82 @@ export async function saveGeneratedSiteBundleInFirestore(
 }
 
 export async function syncGeneratedSiteStatusInFirestore(
-  generatedSiteId: string,
+  generatedSiteIdOrGameId: string,
   nextStatus: SiteStatus
 ): Promise<void> {
-  const cleanId = (generatedSiteId || '').trim();
+  const cleanId = (generatedSiteIdOrGameId || '').trim();
   if (!cleanId || !VALID_ID_REGEX.test(cleanId)) return;
 
-  const path = `generated_sites/${cleanId}`;
+  const firestore = requireDb();
+  const mappedStatus = toLegacyFirestoreStatus(normalizeStatus(nextStatus));
+  const directPath = `generated_sites/${cleanId}`;
+
   try {
-    const ref = doc(requireDb(), 'generated_sites', cleanId);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return;
-    await updateDoc(ref, {
-      status: normalizeStatus(nextStatus),
-      updatedAt: serverTimestamp(),
-    });
+    const directRef = doc(firestore, 'generated_sites', cleanId);
+    const directSnap = await getDoc(directRef);
+    if (directSnap.exists()) {
+      await updateDoc(directRef, {
+        status: mappedStatus,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    // אם הועבר מזהה אתר מתוך games במקום generatedSiteId, נאתר את התוצר המקושר
+    try {
+      const linkedQuery = query(
+        collection(firestore, 'generated_sites'),
+        where('linkedGameId', '==', cleanId)
+      );
+      const linkedSnap = await getDocs(linkedQuery);
+      if (!linkedSnap.empty) {
+        for (const genDoc of linkedSnap.docs) {
+          await updateDoc(genDoc.ref, {
+            status: mappedStatus,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch (linkedError) {
+      if (!isPermissionDeniedError(linkedError)) {
+        throw linkedError;
+      }
+    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    handleFirestoreError(error, OperationType.UPDATE, directPath);
   }
+}
+
+export function subscribeAllGeneratedSitesForAdmin(
+  onData: (items: GeneratedSiteItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
+
+  return onSnapshot(
+    collection(db, 'generated_sites'),
+    (snapshot) => {
+      const items = snapshot.docs.map((d) =>
+        docToGeneratedSiteItem(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(items);
+    },
+    (error) => {
+      if (isPermissionDeniedError(error)) {
+        onData([]);
+        onError?.(error);
+        return;
+      }
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'generated_sites');
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
 }
 
 export async function deleteGeneratedSiteInFirestore(

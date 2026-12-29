@@ -62,7 +62,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'title', 'creators', 'creatorNote', 'grade', 'category',
-          'description', 'gameUrl', 'imageUrl', 'status', 'tags', 'isFeatured',
+          'description', 'gameUrl', 'imageUrl', 'status', 'teacherNote', 'tags', 'isFeatured',
           'sheetRowNumber', 'ownerUid', 'sourcePromptId', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
@@ -76,7 +76,8 @@ service cloud.firestore {
         && data.gameUrl.matches('^https?://.*')
         && data.imageUrl is string && data.imageUrl.size() <= 500
         && (data.imageUrl == '' || data.imageUrl.matches('^https?://.*'))
-        && data.status is string && data.status in ['מאושר', 'ממתין', 'נדחה']
+        && data.status is string && data.status in ['מאושר', 'ממתין', 'נדחה', 'approved', 'pending', 'needs_revision', 'draft']
+        && (!('teacherNote' in data) || (data.teacherNote is string && data.teacherNote.size() <= 1000))
         && (!('tags' in data) || (
           data.tags is list
           && data.tags.size() <= 17
@@ -201,7 +202,7 @@ service cloud.firestore {
         && data.promptName is string && data.promptName.size() >= 1 && data.promptName.size() <= 140
         && data.gameName is string && data.gameName.size() >= 1 && data.gameName.size() <= 120
         && data.promptText is string && data.promptText.size() >= 1 && data.promptText.size() <= 12000
-        && data.productionStatus is string && data.productionStatus in ['ממתין', 'הופק']
+        && data.productionStatus is string && data.productionStatus in ['ממתין', 'הופק', 'draft', 'published']
         && data.createdSiteUrl is string && data.createdSiteUrl.size() <= 500
         && (data.createdSiteUrl == '' || data.createdSiteUrl.matches('^https?://.*'))
         && data.isManualEdited is bool
@@ -281,7 +282,7 @@ service cloud.firestore {
         && ((!('sourcePromptId' in incoming()) && !('sourcePromptId' in existing())) || ('sourcePromptId' in incoming() && 'sourcePromptId' in existing() && incoming().sourcePromptId == existing().sourcePromptId))
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'creators', 'creatorNote', 'grade', 'category',
-          'description', 'gameUrl', 'imageUrl', 'status', 'tags', 'isFeatured',
+          'description', 'gameUrl', 'imageUrl', 'status', 'teacherNote', 'tags', 'isFeatured',
           'sheetRowNumber', 'updatedAt'
         ]);
 
